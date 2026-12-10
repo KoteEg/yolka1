@@ -1,0 +1,4002 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Пиксельная Новогодняя Ёлка v15</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Рукописный шрифт для открытки и пиксельный шрифт для ретро-интерфейса -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        /* Базовая стилизация терминала и полная блокировка зума/выделения */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000000;
+            color: #4ade80;
+            font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            overscroll-behavior: none;
+        }
+
+        /* Контейнер экрана монитора */
+        #terminal-screen {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            background: #000000;
+        }
+
+        /* 2D-холст с чёткими пикселями без размытия */
+        #tree-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            background-color: #000000;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            cursor: default;
+            touch-action: none;
+        }
+
+        #tree-canvas.hover-gift {
+            cursor: pointer;
+        }
+
+        /* CRT-эффект: горизонтальные линии развёртки (сканлайны) */
+        .crt-scanlines {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 45;
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0) 0px,
+                rgba(0, 0, 0, 0) 2px,
+                rgba(0, 0, 0, 0.24) 3px,
+                rgba(0, 0, 0, 0.24) 4px
+            );
+            opacity: 1;
+            transition: opacity 0.25s ease;
+        }
+
+        /* CRT-эффект: мягкая тёмная фосфорная виньетка по краям */
+        .crt-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 46;
+            box-shadow: inset 0 0 95px rgba(0, 0, 0, 0.88), inset 0 0 26px rgba(34, 197, 94, 0.10);
+            transition: opacity 0.25s ease;
+        }
+
+        .crt-off .crt-scanlines,
+        .crt-off .crt-vignette {
+            opacity: 0;
+        }
+
+        /* Нижняя панель управления в минималистичном консольном стиле */
+        .term-dock {
+            background: rgba(6, 12, 9, 0.88);
+            border: 1px solid rgba(74, 222, 128, 0.36);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.92), 0 0 14px rgba(34, 197, 94, 0.14);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        .term-btn {
+            background: rgba(14, 28, 19, 0.72);
+            border: 1px solid rgba(74, 222, 128, 0.30);
+            color: #86efac;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+        }
+
+        .term-btn:hover {
+            background: rgba(34, 197, 94, 0.22);
+            border-color: rgba(74, 222, 128, 0.78);
+            color: #f0fdf4;
+        }
+
+        .term-btn:active {
+            transform: scale(0.95);
+        }
+
+        .term-btn.active {
+            background: rgba(34, 197, 94, 0.28);
+            border-color: #4ade80;
+            color: #ffffff;
+            box-shadow: 0 0 10px rgba(74, 222, 128, 0.32);
+        }
+
+        .term-btn.paused {
+            background: rgba(234, 179, 8, 0.20);
+            border-color: rgba(250, 204, 21, 0.78);
+            color: #fde047;
+        }
+
+        /* Карточка просмотра обычного подарка */
+        .gift-card {
+            background: rgba(6, 12, 8, 0.90);
+            border: 1px solid rgba(250, 204, 21, 0.50);
+            box-shadow: 0 8px 26px rgba(0, 0, 0, 0.92), 0 0 14px rgba(250, 204, 21, 0.14);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        /* =====================================================================
+           ОБЩИЕ ПИКСЕЛЬНЫЕ ШРИФТЫ, ОКНА И АНИМАЦИИ МОДАЛЬНЫХ ОКОН
+           ===================================================================== */
+        .pixel-font {
+            font-family: 'Press Start 2P', ui-monospace, monospace;
+        }
+
+        .handwritten-font {
+            font-family: 'Caveat', 'Segoe Script', 'Comic Sans MS', cursive;
+        }
+
+        .pixel-modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.86);
+            background-image: radial-gradient(rgba(74, 222, 128, 0.08) 1px, transparent 1px);
+            background-size: 6px 6px;
+            opacity: 0;
+            transition: opacity 0.24s steps(5, end);
+        }
+
+        .pixel-modal-backdrop.is-open {
+            opacity: 1;
+        }
+
+        /* Пиксельное окно (Открытка 2026) */
+        .pixel-window {
+            position: relative;
+            background: #08120c;
+            border: 4px solid #4ade80;
+            border-radius: 0px;
+            box-shadow:
+                0 0 0 4px #040906,
+                0 0 0 8px #14532d,
+                10px 10px 0 4px rgba(0, 0, 0, 0.92),
+                inset 0 0 0 3px #0f291a;
+            transform: scale(0.72) translateY(26px);
+            opacity: 0;
+            will-change: transform, opacity;
+            touch-action: pan-y;
+        }
+
+        @keyframes pixelWindowOpen {
+            0% {
+                opacity: 0;
+                transform: scaleY(0.08) scaleX(0.65) translateY(20px);
+            }
+            25% {
+                opacity: 1;
+                transform: scaleY(0.32) scaleX(0.88) translateY(10px);
+            }
+            55% {
+                opacity: 1;
+                transform: scaleY(1.04) scaleX(1.02) translateY(-4px);
+            }
+            80% {
+                opacity: 1;
+                transform: scaleY(0.98) scaleX(0.99) translateY(2px);
+            }
+            100% {
+                opacity: 1;
+                transform: scaleY(1) scaleX(1) translateY(0);
+            }
+        }
+
+        @keyframes pixelWindowClose {
+            0% {
+                opacity: 1;
+                transform: scaleY(1) scaleX(1);
+            }
+            50% {
+                opacity: 0.85;
+                transform: scaleY(0.18) scaleX(0.92);
+            }
+            100% {
+                opacity: 0;
+                transform: scaleY(0.04) scaleX(0.55);
+            }
+        }
+
+        .pixel-modal-backdrop.is-open .pixel-window,
+        .pixel-modal-backdrop.is-open .oldpc-rig {
+            animation: pixelWindowOpen 0.42s steps(6, end) forwards;
+        }
+
+        .pixel-modal-backdrop.is-closing .pixel-window,
+        .pixel-modal-backdrop.is-closing .oldpc-rig {
+            animation: pixelWindowClose 0.22s steps(4, end) forwards;
+        }
+
+        .pixel-btn {
+            background: #13311f;
+            border: 3px solid #4ade80;
+            color: #dcfce7;
+            box-shadow: inset -3px -3px 0 #0a1f12, inset 3px 3px 0 #225435, 3px 3px 0 #000000;
+            border-radius: 0px;
+            transition: transform 0.08s steps(2, end), background-color 0.1s;
+        }
+
+        .pixel-btn:hover {
+            background: #1c4a2e;
+            color: #ffffff;
+        }
+
+        .pixel-btn:active {
+            transform: translate(2px, 2px);
+            box-shadow: inset -2px -2px 0 #0a1f12, inset 2px 2px 0 #225435, 1px 1px 0 #000000;
+        }
+
+        /* Декоративная пиксельная рамка для открытки (Подарок №0) */
+        .pixel-art-frame {
+            position: relative;
+            padding: 8px;
+            background: #1c1309;
+            border: 4px solid #facc15;
+            box-shadow:
+                0 0 0 3px #422006,
+                0 0 0 6px #b45309,
+                inset 0 0 0 3px #78350f,
+                inset 0 0 0 6px #090c0a,
+                6px 6px 0 3px rgba(0, 0, 0, 0.85);
+            opacity: 0;
+            transform: scale(0.94);
+        }
+
+        @keyframes pixelFrameReveal {
+            0% {
+                opacity: 0;
+                transform: scale(0.92);
+                filter: brightness(1.8);
+            }
+            50% {
+                opacity: 1;
+                transform: scale(1.01);
+                filter: brightness(1.25);
+            }
+            100% {
+                opacity: 1;
+                transform: scale(1);
+                filter: brightness(1);
+            }
+        }
+
+        .pixel-modal-backdrop.is-open .pixel-art-frame {
+            animation: pixelFrameReveal 0.34s steps(4, end) 0.18s forwards;
+        }
+
+        .frame-corner {
+            position: absolute;
+            width: 18px;
+            height: 18px;
+            z-index: 6;
+            pointer-events: none;
+            image-rendering: pixelated;
+        }
+        .frame-corner.tl { top: -6px; left: -6px; }
+        .frame-corner.tr { top: -6px; right: -6px; transform: scaleX(-1); }
+        .frame-corner.bl { bottom: -6px; left: -6px; transform: scaleY(-1); }
+        .frame-corner.br { bottom: -6px; right: -6px; transform: scale(-1, -1); }
+
+        .pixel-note-box {
+            background: #0d1a12;
+            border: 3px solid #22c55e;
+            box-shadow:
+                inset 0 0 0 3px #07100a,
+                4px 4px 0 #000000;
+            position: relative;
+            cursor: pointer;
+        }
+
+        @keyframes pixelCursorBlink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+
+        .pixel-caret {
+            display: inline-block;
+            width: 8px;
+            height: 18px;
+            background: #fde047;
+            margin-left: 4px;
+            vertical-align: -2px;
+            box-shadow: 0 0 6px rgba(253, 224, 71, 0.7);
+            animation: pixelCursorBlink 0.65s steps(1, end) infinite;
+        }
+
+        /* =====================================================================
+           ПОДАРОК №1: ПИКСЕЛЬНЫЙ РЕТРО-КОМПЬЮТЕР 1995 (МОБИЛЬНАЯ АДАПТАЦИЯ 5:4)
+           ===================================================================== */
+        .oldpc-rig {
+            position: relative;
+            width: 100%;
+            max-width: 410px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transform: scale(0.72) translateY(26px);
+            opacity: 0;
+            will-change: transform, opacity;
+            touch-action: pan-y;
+        }
+
+        @media (min-width: 640px) {
+            .oldpc-rig {
+                max-width: 500px;
+            }
+        }
+
+        /* Верхний пиксельный «горб» старого монитора */
+        .oldpc-crt-backhood {
+            width: 80%;
+            height: 9px;
+            background: #b5ae93;
+            border: 3px solid #1b1813;
+            border-bottom: none;
+            box-shadow:
+                inset 4px 2px 0 #dcd6be,
+                inset -4px 0 0 #827b63;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .oldpc-hood-slot {
+            width: 14%;
+            height: 3px;
+            background: #3d372c;
+        }
+
+        /* Верхняя панель корпуса со строкой пиксельных индикаторов */
+        .oldpc-monitor-crown {
+            width: 95%;
+            height: 18px;
+            background: #d8d1b8;
+            border: 3px solid #1b1813;
+            border-bottom: none;
+            box-shadow:
+                inset 4px 3px 0 #f2ecd9,
+                inset -4px 0 0 #948c73;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 8px;
+            gap: 6px;
+        }
+
+        .oldpc-top-ledstrip {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            background: #171511;
+            border: 2px solid #595243;
+            padding: 2px 4px;
+        }
+
+        .oldpc-top-led {
+            width: 4px;
+            height: 4px;
+            background: #22c55e;
+        }
+
+        .oldpc-top-led.red {
+            background: #ef4444;
+            box-shadow: 0 0 5px rgba(239, 68, 68, 0.8);
+        }
+
+        .oldpc-top-led.amber {
+            background: #f59e0b;
+        }
+
+        .oldpc-top-led.dim {
+            background: #1e3a28;
+        }
+
+        /* Основной массивный пиксельный корпус ЭЛТ-монитора */
+        .oldpc-monitor-shell {
+            position: relative;
+            width: 100%;
+            background: #cfc8ad;
+            border: 3px solid #1b1813;
+            border-radius: 2px;
+            box-shadow:
+                inset 4px 4px 0 #ece6d2,
+                inset -4px -4px 0 #8e866c,
+                0 0 0 2px #0e0c09,
+                7px 7px 0 2px rgba(0, 0, 0, 0.92);
+            padding: 6px;
+        }
+
+        @media (min-width: 520px) {
+            .oldpc-monitor-shell {
+                border-width: 4px;
+                padding: 9px 11px 8px;
+            }
+        }
+
+        .oldpc-crt-bezel {
+            background: #9c947b;
+            border: 3px solid #1f1c16;
+            border-radius: 2px;
+            padding: 3px;
+            box-shadow:
+                inset 3px 3px 0 #665f4d,
+                inset -3px -3px 0 #dfd9c2;
+        }
+
+        .oldpc-crt-recess {
+            background: #181612;
+            border: 3px solid #2b271f;
+            border-radius: 4px;
+            padding: 3px;
+            box-shadow:
+                inset 4px 4px 0 #0a0907,
+                inset -2px -2px 0 #3f3a2f;
+        }
+
+        /* КЛАССИЧЕСКИЕ КВАДРАТНЫЕ ПРОПОРЦИИ ЭЛТ (5:4 на телефоне, 4:3 на ПК) — не растягивается! */
+        .oldpc-crt-glass {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 5 / 4;
+            min-height: 238px;
+            max-height: 296px;
+            flex-shrink: 0;
+            border-radius: 12px / 9px;
+            overflow: hidden;
+            background: #020504;
+            border: 2px solid #070a08;
+            box-shadow:
+                inset 0 0 28px rgba(0, 0, 0, 0.88),
+                inset 0 0 10px rgba(74, 222, 128, 0.14),
+                inset 0 3px 10px rgba(255, 255, 255, 0.14);
+            display: flex;
+            flex-direction: column;
+            transform: translateZ(0);
+        }
+
+        @media (min-width: 520px) {
+            .oldpc-crt-glass {
+                aspect-ratio: 4 / 3;
+                min-height: 300px;
+                max-height: 350px;
+                border-width: 3px;
+            }
+        }
+
+        /* Иллюзия выпуклой линзы стекла + верхний блик */
+        .oldpc-crt-glass::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 25;
+            border-radius: inherit;
+            background:
+                radial-gradient(ellipse 66% 26% at 26% 7%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 44%, transparent 72%),
+                radial-gradient(ellipse 88% 82% at 50% 50%, transparent 60%, rgba(0, 0, 0, 0.36) 86%, rgba(0, 0, 0, 0.72) 100%);
+        }
+
+        /* Тонкие сканлайны внутри стеклянного монитора */
+        .oldpc-crt-glass::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 26;
+            border-radius: inherit;
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0) 0px,
+                rgba(0, 0, 0, 0) 2px,
+                rgba(0, 0, 0, 0.14) 3px,
+                rgba(0, 0, 0, 0.14) 4px
+            );
+        }
+
+        @keyframes crtTubeWarmup {
+            0% { transform: scaleY(0.015) scaleX(0.15); filter: brightness(4.5) contrast(1.8); }
+            35% { transform: scaleY(0.03) scaleX(1.0); filter: brightness(3.0); }
+            75% { transform: scaleY(1.02) scaleX(1.0); filter: brightness(1.35); }
+            100% { transform: scaleY(1) scaleX(1); filter: brightness(1); }
+        }
+
+        @keyframes crtTubePowerOff {
+            0% { transform: scaleY(1) scaleX(1); filter: brightness(1.6); }
+            55% { transform: scaleY(0.025) scaleX(1.0); filter: brightness(3.2); }
+            85% { transform: scaleY(0.015) scaleX(0.12); filter: brightness(4.0); }
+            100% { transform: scaleY(0.005) scaleX(0.01); filter: brightness(0); }
+        }
+
+        .oldpc-crt-glass.is-warming {
+            animation: crtTubeWarmup 0.42s steps(6, end) forwards;
+        }
+
+        .oldpc-crt-glass.is-powering-off {
+            animation: crtTubePowerOff 0.38s steps(6, end) forwards;
+        }
+
+        @keyframes crtPowerFlash {
+            0% { filter: brightness(1.9) contrast(1.3); }
+            45% { filter: brightness(0.82); }
+            100% { filter: brightness(1); }
+        }
+
+        .oldpc-crt-glass.is-glitching {
+            animation: crtPowerFlash 0.20s steps(3, end);
+        }
+
+        /* Фаза 1: BIOS POST */
+        .win95-bios-screen {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            background: #000000;
+            color: #e4e4e7;
+            padding: 10px 12px;
+            font-size: 10px;
+            line-height: 1.45;
+            text-shadow: 0 0 4px rgba(255, 255, 255, 0.35);
+        }
+
+        /* Фаза 2: Оригинальный облачный экран загрузки Microsoft Windows 95 */
+        .win95-splash-screen {
+            flex: 1;
+            min-height: 0;
+            position: relative;
+            background: linear-gradient(180deg, #4b8fd1 0%, #6eaadd 38%, #a9cdef 72%, #d8e9f8 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 12px 14px 22px;
+            color: #000000;
+            overflow: hidden;
+            font-family: 'Arial', 'Helvetica Neue', 'Liberation Sans', sans-serif;
+        }
+
+        /* Фаза выключения / перезагрузки Windows 95 */
+        .win95-shutdown-screen {
+            flex: 1;
+            min-height: 0;
+            background: #000000;
+            color: #f59e0b;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 16px;
+            font-family: 'Arial', 'Tahoma', sans-serif;
+            gap: 8px;
+        }
+
+        .win95-cloud-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 1;
+            background:
+                radial-gradient(ellipse 46% 24% at 14% 20%, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0) 72%),
+                radial-gradient(ellipse 52% 28% at 84% 24%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 72%),
+                radial-gradient(ellipse 64% 30% at 30% 76%, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0) 74%),
+                radial-gradient(ellipse 58% 32% at 78% 72%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 74%),
+                radial-gradient(ellipse 42% 24% at 52% 48%, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0) 75%);
+        }
+
+        .win95-brand-wrap {
+            position: relative;
+            z-index: 3;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        .win95-real-logo {
+            width: 62%;
+            max-width: 210px;
+            max-height: 128px;
+            height: auto;
+            object-fit: contain;
+            filter: drop-shadow(0 3px 6px rgba(10, 26, 54, 0.25));
+            user-select: none;
+            pointer-events: none;
+        }
+
+        .win95-ms-row {
+            align-self: flex-start;
+            margin-left: 4px;
+            margin-bottom: -4px;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: #050a14;
+        }
+
+        .win95-title-row {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+            line-height: 1;
+        }
+
+        .win95-word-win {
+            font-size: 30px;
+            font-weight: 900;
+            letter-spacing: -0.04em;
+            color: #050a14;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+        }
+
+        .win95-word-95 {
+            font-size: 32px;
+            font-weight: 300;
+            letter-spacing: -0.04em;
+            color: #ffffff;
+            text-shadow:
+                1.5px 1.5px 0 #0b1b36,
+                -1px -1px 0 rgba(11, 27, 54, 0.55),
+                0 2px 6px rgba(11, 27, 54, 0.45);
+        }
+
+        @keyframes win95BarSlide {
+            0% { background-position: 0% 0%; }
+            100% { background-position: 200% 0%; }
+        }
+
+        .win95-loading-bar {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 12px;
+            z-index: 10;
+            background: linear-gradient(90deg, #1b4f9c 0%, #3b82f6 22%, #bfdbfe 50%, #3b82f6 78%, #1b4f9c 100%);
+            background-size: 200% 100%;
+            animation: win95BarSlide 1.45s linear infinite;
+            border-top: 2px solid #1e3a8a;
+        }
+
+        /* Фаза 3: Классический рабочий стол Windows 95 (#008080) */
+        .win95-desktop {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            background: #008080;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .win95-workspace {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            padding: 4px 5px;
+        }
+
+        /* ОРИГИНАЛЬНАЯ РАССТАНОВКА ИКОНОК WINDOWS 95: вертикальная колонка по левому краю! */
+        .win95-desktop-grid {
+            height: 100%;
+            display: grid;
+            grid-auto-flow: column;
+            grid-template-rows: repeat(5, minmax(0, 1fr));
+            grid-auto-columns: 68px;
+            gap: 2px 6px;
+            justify-content: start;
+            align-content: start;
+        }
+
+        @media (min-width: 520px) {
+            .win95-desktop-grid {
+                grid-auto-columns: 76px;
+                gap: 3px 8px;
+            }
+        }
+
+        .win95-desk-icon {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1px;
+            padding: 1px 2px;
+            border: 1px solid transparent;
+            color: #ffffff;
+            font-family: 'MS Sans Serif', 'Tahoma', 'Arial', sans-serif;
+            font-size: 8.5px;
+            line-height: 1.05;
+            text-align: center;
+            text-shadow: 1px 1px 0 #000000;
+            user-select: none;
+            min-height: 0;
+        }
+
+        @media (min-width: 520px) {
+            .win95-desk-icon {
+                font-size: 9.5px;
+                gap: 2px;
+            }
+        }
+
+        .win95-desk-icon.is-active {
+            cursor: pointer;
+        }
+
+        .win95-desk-icon.is-active:hover {
+            background: rgba(0, 0, 128, 0.45);
+            border: 1px dotted #e2e8f0;
+        }
+
+        .win95-desk-icon.is-active:active {
+            background: #000080;
+        }
+
+        .win95-desk-icon.is-inactive {
+            cursor: default;
+            opacity: 0.96;
+        }
+
+        /* Контейнеры иконок (поддерживают картинки из GitHub KoteEg/Images + SVG-резерв) */
+        .win95-icon-slot {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .win95-icon-slot.is-desk {
+            width: 26px;
+            height: 26px;
+        }
+
+        @media (min-width: 520px) {
+            .win95-icon-slot.is-desk {
+                width: 32px;
+                height: 32px;
+            }
+        }
+
+        .win95-icon-slot.is-mini {
+            width: 13px;
+            height: 13px;
+        }
+
+        .win95-icon-slot.is-menu {
+            width: 16px;
+            height: 16px;
+        }
+
+        .win95-icon-slot img,
+        .win95-icon-slot svg {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            display: block;
+        }
+
+        /* Окно приложения поверх рабочего стола */
+        .win95-app-window {
+            position: absolute;
+            inset: 4px;
+            z-index: 10;
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #404040;
+            border-bottom: 2px solid #404040;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+            display: flex;
+            flex-direction: column;
+            padding: 2px;
+            gap: 3px;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .win95-titlebar {
+            background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
+            color: #ffffff;
+            padding: 2px 5px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            flex-shrink: 0;
+        }
+
+        .win95-title-left {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .win95-winbtn {
+            width: 15px;
+            height: 14px;
+            background: #c0c0c0;
+            color: #000000;
+            border-top: 1.5px solid #ffffff;
+            border-left: 1.5px solid #ffffff;
+            border-right: 1.5px solid #404040;
+            border-bottom: 1.5px solid #404040;
+            font-size: 9px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            cursor: pointer;
+        }
+
+        .win95-winbtn:active {
+            border-top-color: #404040;
+            border-left-color: #404040;
+            border-right-color: #ffffff;
+            border-bottom-color: #ffffff;
+        }
+
+        .win95-console-pane {
+            flex: 1;
+            min-height: 0;
+            background: radial-gradient(circle at 50% 42%, #082615 0%, #031209 78%, #010804 100%);
+            border-top: 2px solid #404040;
+            border-left: 2px solid #404040;
+            border-right: 2px solid #ffffff;
+            border-bottom: 2px solid #ffffff;
+            padding: 7px 9px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        /* Внутренняя прокрутка текста внутри консоли */
+        .oldpc-text-scroll {
+            flex: 1 1 0;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            touch-action: pan-y;
+        }
+
+        .oldpc-crt-text {
+            text-shadow: 0 0 7px rgba(74, 222, 128, 0.58);
+        }
+
+        .oldpc-caret {
+            display: inline-block;
+            width: 7px;
+            height: 13px;
+            background: #4ade80;
+            margin-left: 3px;
+            vertical-align: -2px;
+            box-shadow: 0 0 8px rgba(74, 222, 128, 0.85);
+            animation: pixelCursorBlink 0.6s steps(1, end) infinite;
+        }
+
+        /* Компактный статус-бар (ничего не обрезается на телефоне) */
+        .win95-statusbar {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            font-size: 9px;
+            color: #111827;
+            flex-shrink: 0;
+        }
+
+        .win95-status-cell {
+            background: #c0c0c0;
+            border-top: 1.5px solid #808080;
+            border-left: 1.5px solid #808080;
+            border-right: 1.5px solid #ffffff;
+            border-bottom: 1.5px solid #ffffff;
+            padding: 1px 4px;
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        /* =====================================================================
+           АУТЕНТИЧНОЕ МЕНЮ «ПУСК» WINDOWS 95 (Перезагрузить / Завершить работу)
+           ===================================================================== */
+        .win95-start-menu {
+            position: absolute;
+            left: 2px;
+            bottom: 23px;
+            z-index: 30;
+            width: 178px;
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #404040;
+            border-bottom: 2px solid #404040;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+            display: flex;
+            font-family: 'MS Sans Serif', 'Tahoma', 'Arial', sans-serif;
+            color: #000000;
+        }
+
+        .win95-start-sidebar {
+            width: 21px;
+            background: linear-gradient(180deg, #000080 0%, #104080 65%, #808080 100%);
+            color: #c0c0c0;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding-bottom: 6px;
+            flex-shrink: 0;
+        }
+
+        .win95-start-sidebar span {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            font-size: 11px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+        }
+
+        .win95-start-sidebar b {
+            color: #ffffff;
+            font-weight: 400;
+        }
+
+        .win95-start-items {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 2px;
+            min-width: 0;
+        }
+
+        .win95-start-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            width: 100%;
+            padding: 5px 7px;
+            background: transparent;
+            color: #000000;
+            font-size: 10px;
+            font-weight: 600;
+            text-align: left;
+            cursor: pointer;
+            border: none;
+        }
+
+        .win95-start-item:hover,
+        .win95-start-item:active {
+            background: #000080;
+            color: #ffffff;
+        }
+
+        .win95-start-sep {
+            height: 0;
+            margin: 2px 3px;
+            border-top: 1px solid #808080;
+            border-bottom: 1px solid #ffffff;
+        }
+
+        /* =====================================================================
+           ПАСХАЛКА: МИНИ-ИГРА «САПЁР» WINDOWS 95 (8x8, адаптирована под телефон)
+           ===================================================================== */
+        .mines-body {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 3px;
+            background: #c0c0c0;
+            overflow: hidden;
+        }
+
+        .mines-topbar {
+            width: 100%;
+            max-width: 186px;
+            background: #c0c0c0;
+            border-top: 2px solid #808080;
+            border-left: 2px solid #808080;
+            border-right: 2px solid #ffffff;
+            border-bottom: 2px solid #ffffff;
+            padding: 3px 5px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .mines-led {
+            background: #000000;
+            color: #ff2222;
+            font-family: ui-monospace, monospace;
+            font-weight: 900;
+            font-size: 12px;
+            line-height: 1;
+            padding: 2px 4px;
+            letter-spacing: 0.06em;
+            border-top: 1.5px solid #404040;
+            border-left: 1.5px solid #404040;
+            border-right: 1.5px solid #ffffff;
+            border-bottom: 1.5px solid #ffffff;
+            text-shadow: 0 0 6px rgba(255, 34, 34, 0.75);
+            min-width: 34px;
+            text-align: center;
+        }
+
+        .mines-ctrl-btn {
+            height: 21px;
+            min-width: 23px;
+            padding: 0 4px;
+            background: #c0c0c0;
+            color: #000000;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #808080;
+            border-bottom: 2px solid #808080;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .mines-ctrl-btn:active,
+        .mines-ctrl-btn.is-flag-mode {
+            border-top-color: #808080;
+            border-left-color: #808080;
+            border-right-color: #ffffff;
+            border-bottom-color: #ffffff;
+            background: #b0b0b0;
+        }
+
+        .mines-board-frame {
+            border-top: 2px solid #808080;
+            border-left: 2px solid #808080;
+            border-right: 2px solid #ffffff;
+            border-bottom: 2px solid #ffffff;
+            background: #808080;
+            padding: 1px;
+        }
+
+        .mines-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 17px);
+            grid-template-rows: repeat(8, 17px);
+            gap: 0px;
+        }
+
+        @media (min-width: 380px) {
+            .mines-grid {
+                grid-template-columns: repeat(8, 19px);
+                grid-template-rows: repeat(8, 19px);
+            }
+        }
+
+        @media (min-width: 520px) {
+            .mines-grid {
+                grid-template-columns: repeat(8, 23px);
+                grid-template-rows: repeat(8, 23px);
+            }
+            .mines-topbar {
+                max-width: 218px;
+            }
+        }
+
+        .mine-cell {
+            width: 100%;
+            height: 100%;
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #808080;
+            border-bottom: 2px solid #808080;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 900;
+            line-height: 1;
+            padding: 0;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .mine-cell.is-open {
+            background: #bdbdbd;
+            border: 1px solid #8c8c8c;
+            cursor: default;
+        }
+
+        .mine-cell.is-boom {
+            background: #ef4444;
+            border: 1px solid #7f1d1d;
+        }
+
+        /* Панель задач Windows 95 */
+        .win95-taskbar {
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            padding: 2px 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 3px;
+            color: #000000;
+            font-size: 9.5px;
+            flex-shrink: 0;
+            position: relative;
+            z-index: 20;
+        }
+
+        .win95-start-btn {
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #404040;
+            border-bottom: 2px solid #404040;
+            padding: 1px 5px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            color: #000000;
+            flex-shrink: 0;
+        }
+
+        .win95-start-btn:active,
+        .win95-start-btn.is-open {
+            background: #d4d4d4;
+            border-top-color: #404040;
+            border-left-color: #404040;
+            border-right-color: #ffffff;
+            border-bottom-color: #ffffff;
+        }
+
+        .win95-task-btn {
+            background: #c0c0c0;
+            border-top: 2px solid #ffffff;
+            border-left: 2px solid #ffffff;
+            border-right: 2px solid #404040;
+            border-bottom: 2px solid #404040;
+            padding: 1px 6px;
+            font-weight: 700;
+            font-size: 9px;
+            color: #000000;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+            max-width: 92px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .win95-task-btn.is-active {
+            background-color: #dfdfdf;
+            background-image: radial-gradient(#ffffff 0.75px, transparent 0.75px);
+            background-size: 2px 2px;
+            border-top: 2px solid #404040;
+            border-left: 2px solid #404040;
+            border-right: 2px solid #ffffff;
+            border-bottom: 2px solid #ffffff;
+        }
+
+        .win95-tray {
+            border-top: 1.5px solid #808080;
+            border-left: 1.5px solid #808080;
+            border-right: 1.5px solid #ffffff;
+            border-bottom: 1.5px solid #ffffff;
+            padding: 1px 4px;
+            font-size: 9px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            color: #111827;
+            flex-shrink: 0;
+        }
+
+        .win95-tray-lang {
+            background: #000080;
+            color: #ffffff;
+            padding: 0 3px;
+            font-size: 8.5px;
+            line-height: 1.25;
+            font-weight: 800;
+        }
+
+        /* Подбородок монитора (без надписи «К ЁЛКЕ» — выход через Пуск -> Завершить работу!) */
+        .oldpc-monitor-chin {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 6px 3px 1px;
+        }
+
+        .oldpc-brand-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: #1e1b16;
+            border: 2px solid #5f5848;
+            padding: 3px 6px;
+            box-shadow: inset 1px 1px 0 #0d0c09, 1px 1px 0 #efe9d5;
+            white-space: nowrap;
+        }
+
+        .oldpc-speaker-grill {
+            width: 52px;
+            height: 12px;
+            background: repeating-linear-gradient(
+                to bottom,
+                #4c4538 0px,
+                #4c4538 2px,
+                transparent 2px,
+                transparent 4px
+            );
+            opacity: 0.78;
+        }
+
+        .oldpc-led {
+            width: 9px;
+            height: 9px;
+            border: 2px solid #1e1b16;
+            background: #22c55e;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.92);
+            flex-shrink: 0;
+        }
+
+        .oldpc-led.hdd {
+            background: #3f2818;
+            box-shadow: none;
+        }
+
+        .oldpc-led.hdd.active {
+            background: #f97316;
+            box-shadow: 0 0 10px rgba(249, 115, 22, 0.95);
+        }
+
+        .oldpc-led.power-off {
+            background: #2c1a16;
+            box-shadow: none;
+        }
+
+        /* Компактная подставка с ОДНОЙ большой механической кнопкой BACKSPACE */
+        .oldpc-single-deck {
+            width: 100%;
+            margin-top: 6px;
+            background: #cfc8ad;
+            border: 3px solid #1b1813;
+            border-radius: 2px;
+            box-shadow:
+                inset 4px 3px 0 #ece6d2,
+                inset -4px -4px 0 #8b836a,
+                7px 7px 0 2px rgba(0, 0, 0, 0.92);
+            padding: 6px 8px 8px;
+        }
+
+        .oldpc-single-well {
+            background: #4e483c;
+            border: 3px solid #1f1c16;
+            box-shadow: inset 3px 3px 0 #2e2a22, 1px 1px 0 #eee8d5;
+            padding: 5px;
+        }
+
+        .oldpc-backspace-key {
+            width: 100%;
+            background: #e8dbb4;
+            color: #1b1407;
+            border: 3px solid #241d10;
+            box-shadow:
+                inset 4px 4px 0 #fdf7e4,
+                inset -4px -5px 0 #a39162,
+                0 5px 0 #17130b;
+            padding: 11px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.04s steps(2, end), box-shadow 0.04s, background 0.08s;
+        }
+
+        .oldpc-backspace-key:hover {
+            background: #f2e7c4;
+        }
+
+        .oldpc-backspace-key:active,
+        .oldpc-backspace-key.is-pressed {
+            transform: translateY(5px);
+            box-shadow:
+                inset 2px 2px 0 #fdf7e4,
+                inset -2px -2px 0 #a39162,
+                0 0 0 #17130b;
+        }
+
+        @keyframes pulseFade {
+            0%, 100% { opacity: 0.45; }
+            50% { opacity: 1; }
+        }
+        .loading-pulse {
+            animation: pulseFade 1.0s steps(4, end) infinite;
+        }
+
+        .pixel-scroll::-webkit-scrollbar {
+            width: 7px;
+        }
+        .pixel-scroll::-webkit-scrollbar-track {
+            background: #050c08;
+        }
+        .pixel-scroll::-webkit-scrollbar-thumb {
+            background: #22c55e;
+            border: 2px solid #050c08;
+        }
+    </style>
+</head>
+<body class="bg-black">
+    <div id="terminal-screen">
+        <!-- Основной 2D Canvas -->
+        <canvas id="tree-canvas" aria-label="Пиксельная Новогодняя Ёлка v15"></canvas>
+
+        <!-- Карточка открытого подарка (для подарков #2–#8) -->
+        <div id="gift-overlay" class="fixed top-5 left-1/2 -translate-x-1/2 z-30 hidden max-w-[92vw]">
+            <div class="gift-card flex items-center gap-3 px-4 py-2.5 rounded-lg">
+                <div class="flex flex-col">
+                    <span id="gift-title" class="text-xs sm:text-sm font-bold text-yellow-200 tracking-wide"></span>
+                    <span id="gift-subtitle" class="text-[11px] text-neutral-300"></span>
+                </div>
+                <button id="btn-back-tree-top" type="button" class="term-btn px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap">
+                    ← К ёлке
+                </button>
+            </div>
+        </div>
+
+        <!-- =================================================================
+             ПОДАРОК №0: Пиксельное окно открытки 2026
+             ================================================================= -->
+        <div id="photo-modal" class="pixel-modal-backdrop fixed inset-0 z-40 hidden flex items-center justify-center p-3 sm:p-5">
+            <div class="pixel-window pixel-scroll w-full max-w-3xl max-h-[90vh] overflow-y-auto p-3.5 sm:p-5 flex flex-col gap-3.5">
+                <div class="flex items-center justify-between gap-2 border-b-[3px] border-green-500/40 pb-3">
+                    <div class="flex flex-col gap-1 min-w-0">
+                        <span id="photo-modal-title" class="pixel-font text-[10px] sm:text-xs text-yellow-300 leading-relaxed truncate">
+                            ★ ОТКРЫТКА 2026
+                        </span>
+                        <span id="photo-modal-sub" class="text-[11px] text-green-300/85 truncate">
+                            Открыто подарков: 1/9
+                        </span>
+                    </div>
+                    <button id="btn-close-photo" type="button" class="pixel-btn pixel-font px-3 py-2 text-[9px] sm:text-[10px] whitespace-nowrap">
+                        ← К ЁЛКЕ
+                    </button>
+                </div>
+
+                <div class="pixel-art-frame mx-auto w-full">
+                    <svg class="frame-corner tl" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
+                        <rect x="0" y="0" width="9" height="2" fill="#fef08a"/>
+                        <rect x="0" y="0" width="2" height="9" fill="#fef08a"/>
+                        <rect x="2" y="2" width="5" height="2" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="5" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="2" fill="#34d399"/>
+                        <rect x="4" y="4" width="2" height="2" fill="#78350f"/>
+                    </svg>
+                    <svg class="frame-corner tr" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
+                        <rect x="0" y="0" width="9" height="2" fill="#fef08a"/>
+                        <rect x="0" y="0" width="2" height="9" fill="#fef08a"/>
+                        <rect x="2" y="2" width="5" height="2" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="5" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="2" fill="#34d399"/>
+                        <rect x="4" y="4" width="2" height="2" fill="#78350f"/>
+                    </svg>
+                    <svg class="frame-corner bl" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
+                        <rect x="0" y="0" width="9" height="2" fill="#fef08a"/>
+                        <rect x="0" y="0" width="2" height="9" fill="#fef08a"/>
+                        <rect x="2" y="2" width="5" height="2" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="5" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="2" fill="#34d399"/>
+                        <rect x="4" y="4" width="2" height="2" fill="#78350f"/>
+                    </svg>
+                    <svg class="frame-corner br" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
+                        <rect x="0" y="0" width="9" height="2" fill="#fef08a"/>
+                        <rect x="0" y="0" width="2" height="9" fill="#fef08a"/>
+                        <rect x="2" y="2" width="5" height="2" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="5" fill="#f59e0b"/>
+                        <rect x="2" y="2" width="2" height="2" fill="#34d399"/>
+                        <rect x="4" y="4" width="2" height="2" fill="#78350f"/>
+                    </svg>
+
+                    <div class="relative w-full bg-black overflow-hidden flex items-center justify-center min-h-[160px] max-h-[44vh] sm:max-h-[50vh]">
+                        <div id="photo-loading" class="hidden py-10 px-4 text-center pixel-font text-[10px] text-green-300 loading-pulse">
+                            &gt; ЗАГРУЗКА...
+                        </div>
+                        <img id="gift-photo-img" alt="Новогодняя открытка 2026" class="hidden max-w-full max-h-[44vh] sm:max-h-[50vh] w-auto h-auto object-contain block" />
+                        <div id="photo-error" class="hidden py-8 px-4 flex flex-col items-center gap-3 text-center">
+                            <span class="text-xs text-yellow-300/90">Не удалось загрузить изображение по сети</span>
+                            <button id="btn-retry-photo" type="button" class="pixel-btn pixel-font px-3 py-2 text-[9px]">
+                                ↻ ПОВТОРИТЬ
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="postcard-note-box" class="pixel-note-box px-4 py-3.5 sm:px-5 sm:py-4" title="Нажмите, чтобы сразу показать весь текст">
+                    <p class="handwritten-font text-[22px] sm:text-[26px] leading-[1.32] text-amber-100 font-semibold tracking-wide min-h-[3.8em]">
+                        <span id="note-main-text"></span><span id="note-caret-main" class="pixel-caret hidden"></span>
+                    </p>
+                    <p id="note-footnote-wrap" class="handwritten-font text-[18px] sm:text-[21px] leading-[1.30] text-emerald-200/90 italic mt-2.5 pt-2 border-t-2 border-dashed border-green-500/30 hidden">
+                        <span id="note-foot-text"></span><span id="note-caret-foot" class="pixel-caret hidden"></span>
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================
+             ПОДАРОК №1: Пиксельный ретро-компьютер Windows 95 + Пуск + Сапёр
+             ================================================================= -->
+        <div id="oldpc-modal" class="pixel-modal-backdrop fixed inset-0 z-40 hidden flex items-center justify-center p-2.5 sm:p-4">
+            <div class="oldpc-rig pixel-scroll max-h-[94vh] overflow-y-auto px-0.5 py-1">
+                <div class="oldpc-crt-backhood" aria-hidden="true">
+                    <div class="oldpc-hood-slot"></div>
+                    <div class="oldpc-hood-slot"></div>
+                    <div class="oldpc-hood-slot"></div>
+                </div>
+
+                <div class="oldpc-monitor-crown">
+                    <div class="oldpc-top-ledstrip" aria-hidden="true">
+                        <span class="oldpc-top-led red"></span>
+                        <span class="oldpc-top-led dim"></span>
+                    </div>
+                    <span id="oldpc-gift-sub" class="text-[9.5px] font-bold text-[#3f392e] tracking-wide truncate">
+                        ОТКРЫТО: 1/9
+                    </span>
+                    <div class="oldpc-top-ledstrip" aria-hidden="true">
+                        <span class="oldpc-top-led"></span>
+                        <span class="oldpc-top-led"></span>
+                        <span class="oldpc-top-led amber"></span>
+                        <span class="oldpc-top-led dim"></span>
+                    </div>
+                </div>
+
+                <div class="oldpc-monitor-shell">
+                    <div class="oldpc-crt-bezel">
+                        <div class="oldpc-crt-recess">
+                            <div id="oldpc-screen" class="oldpc-crt-glass">
+                                <!-- ФАЗА 1: BIOS POST -->
+                                <div id="oldpc-bios-view" class="win95-bios-screen hidden">
+                                    <div class="flex items-start justify-between gap-2 mb-1">
+                                        <div>
+                                            <div class="text-amber-300 font-bold">Award Modular BIOS v4.51PG</div>
+                                            <div class="text-[9px] text-neutral-400">Copyright (C) 1984-95, Award Software</div>
+                                        </div>
+                                        <span class="text-[8.5px] px-1 py-0.5 border border-amber-400/70 text-amber-300 font-bold">EPA</span>
+                                    </div>
+                                    <div>PENTIUM-S CPU at 133 MHz</div>
+                                    <div>Memory Test : <span id="oldpc-bios-mem">0</span>K OK</div>
+                                    <div id="oldpc-bios-log" class="mt-1.5 text-green-300/90 whitespace-pre-line"></div>
+                                </div>
+
+                                <!-- ФАЗА 2: Оригинальный экран загрузки Microsoft Windows 95 -->
+                                <div id="oldpc-win95-splash" class="win95-splash-screen hidden">
+                                    <div class="win95-cloud-layer"></div>
+                                    <div class="win95-brand-wrap">
+                                        <img id="oldpc-win95-real-logo" alt="Microsoft Windows 95" class="win95-real-logo hidden" />
+
+                                        <div id="oldpc-win95-fallback-logo" class="flex flex-col items-center">
+                                            <svg width="132" height="90" viewBox="0 0 180 124" class="mb-1 drop-shadow-[2px_3px_2px_rgba(12,26,52,0.34)]" aria-hidden="true">
+                                                <rect x="8" y="34" width="6" height="6" fill="#000000"/>
+                                                <rect x="18" y="25" width="7" height="7" fill="#000000"/>
+                                                <rect x="28" y="35" width="8" height="8" fill="#000000"/>
+                                                <rect x="14" y="49" width="7" height="7" fill="#000000"/>
+                                                <rect x="26" y="52" width="9" height="9" fill="#000000"/>
+                                                <rect x="10" y="67" width="6" height="6" fill="#000000"/>
+                                                <rect x="22" y="69" width="8" height="8" fill="#000000"/>
+                                                <rect x="16" y="84" width="6" height="6" fill="#000000"/>
+                                                <rect x="33" y="79" width="8" height="8" fill="#000000"/>
+                                                <rect x="41" y="24" width="10" height="10" fill="#e11d48" stroke="#000000" stroke-width="2"/>
+                                                <rect x="43" y="40" width="10" height="10" fill="#000000"/>
+                                                <rect x="38" y="57" width="10" height="10" fill="#2563eb" stroke="#000000" stroke-width="2"/>
+                                                <rect x="44" y="73" width="10" height="10" fill="#000000"/>
+                                                <rect x="39" y="88" width="9" height="9" fill="#000000"/>
+                                                <path d="M58 26 C74 16, 92 16, 108 24 L99 58 C84 51, 67 51, 50 61 Z" fill="#e52521" stroke="#000000" stroke-width="3.6" stroke-linejoin="round"/>
+                                                <path d="M114 26 C132 34, 150 34, 168 24 L158 58 C141 68, 123 68, 105 60 Z" fill="#43b047" stroke="#000000" stroke-width="3.6" stroke-linejoin="round"/>
+                                                <path d="M48 67 C65 57, 82 57, 98 65 L89 99 C74 91, 57 91, 40 101 Z" fill="#049cd8" stroke="#000000" stroke-width="3.6" stroke-linejoin="round"/>
+                                                <path d="M104 67 C122 75, 140 75, 157 65 L148 99 C131 109, 113 109, 95 101 Z" fill="#fbd000" stroke="#000000" stroke-width="3.6" stroke-linejoin="round"/>
+                                                <path d="M62 29 C76 21, 90 21, 102 27 L98 40 C86 35, 72 35, 58 43 Z" fill="rgba(255,255,255,0.22)"/>
+                                                <path d="M116 31 C131 38, 146 38, 162 30 L158 42 C143 50, 128 50, 112 43 Z" fill="rgba(255,255,255,0.20)"/>
+                                            </svg>
+                                            <div class="win95-ms-row">Microsoft<span class="text-[9px] align-top">®</span></div>
+                                            <div class="win95-title-row">
+                                                <span class="win95-word-win">Windows</span>
+                                                <span class="win95-word-95">95</span>
+                                            </div>
+                                        </div>
+
+                                        <div id="oldpc-splash-status" class="mt-2.5 text-[9.5px] font-bold text-[#143054] tracking-wide">
+                                            Запуск Microsoft Windows 95...
+                                        </div>
+                                    </div>
+                                    <div class="win95-loading-bar"></div>
+                                </div>
+
+                                <!-- ФАЗА 4: Экран завершения работы / перезагрузки Windows 95 -->
+                                <div id="oldpc-shutdown-view" class="win95-shutdown-screen hidden">
+                                    <div id="oldpc-shutdown-title" class="text-xs sm:text-sm font-bold tracking-wide text-amber-400">
+                                        Завершение работы Windows 95...
+                                    </div>
+                                    <div id="oldpc-shutdown-sub" class="text-[10px] text-amber-200/80">
+                                        Теперь питание компьютера можно отключить.
+                                    </div>
+                                </div>
+
+                                <!-- ФАЗА 3: Рабочий стол Windows 95 + Приложение «Ёлка» + Пасхалка «Сапёр» -->
+                                <div id="oldpc-desktop-view" class="win95-desktop hidden">
+                                    <div id="win95-workspace" class="win95-workspace">
+                                        <!-- ОРИГИНАЛЬНАЯ ВЕРТИКАЛЬНАЯ РАССТАНОВКА ИКОНОК WINDOWS 95 СЛЕВА (автозагрузка из KoteEg/Images) -->
+                                        <div class="win95-desktop-grid">
+                                            <!-- 1. Мой компьютер (неактивная) -->
+                                            <div class="win95-desk-icon is-inactive" aria-disabled="true">
+                                                <span class="win95-icon-slot is-desk" data-win95-icon="mycomp">
+                                                    <img alt="Мой компьютер" class="hidden" />
+                                                    <svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <polygon points="9,2 22,2 24,4 24,16 21,18 8,18 8,4" fill="#c0c0c0" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="9" y="3" width="12" height="1" fill="#ffffff"/>
+                                                        <rect x="9" y="4" width="1" height="13" fill="#ffffff"/>
+                                                        <rect x="21" y="4" width="2" height="13" fill="#808080"/>
+                                                        <rect x="9" y="16" width="13" height="1" fill="#808080"/>
+                                                        <rect x="10" y="5" width="10" height="9" fill="#808080"/>
+                                                        <rect x="11" y="6" width="8" height="7" fill="#008080"/>
+                                                        <rect x="11" y="6" width="8" height="1" fill="#000080"/>
+                                                        <rect x="12" y="8" width="4" height="3" fill="#ffffff"/>
+                                                        <rect x="12" y="8" width="4" height="1" fill="#000080"/>
+                                                        <rect x="18" y="15" width="2" height="1" fill="#00a000"/>
+                                                        <rect x="12" y="18" width="7" height="2" fill="#808080"/>
+                                                        <polygon points="5,20 26,20 27,21 27,26 5,26" fill="#c0c0c0" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="6" y="21" width="19" height="1" fill="#ffffff"/>
+                                                        <rect x="6" y="24" width="20" height="1" fill="#808080"/>
+                                                        <rect x="18" y="22" width="6" height="1" fill="#000000"/>
+                                                        <rect x="7" y="22" width="2" height="1" fill="#00c000"/>
+                                                        <polygon points="4,27 23,27 26,30 2,30" fill="#dfdfdf" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="5" y="28" width="16" height="1" fill="#808080"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Мой компьютер</span>
+                                            </div>
+
+                                            <!-- 2. Браузер (неактивная) -->
+                                            <div class="win95-desk-icon is-inactive" aria-disabled="true">
+                                                <span class="win95-icon-slot is-desk" data-win95-icon="browser">
+                                                    <img alt="Браузер" class="hidden" />
+                                                    <svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <circle cx="16" cy="16" r="11" fill="#0000a8" stroke="#000000" stroke-width="1"/>
+                                                        <circle cx="15" cy="15" r="9.5" fill="#0066cc"/>
+                                                        <path d="M9,10 h5 v3 h-2 v3 h-3 v-2 h-1 z" fill="#00a800"/>
+                                                        <path d="M18,8 h6 v5 h-3 v2 h-3 z" fill="#00a800"/>
+                                                        <path d="M14,19 h6 v5 h-4 v-2 h-2 z" fill="#008000"/>
+                                                        <rect x="10" y="7" width="4" height="2" fill="#80ffff"/>
+                                                        <ellipse cx="16" cy="16" rx="13" ry="4.5" transform="rotate(-26 16 16)" fill="none" stroke="#ffff00" stroke-width="2"/>
+                                                        <rect x="11" y="12" width="10" height="2" fill="#ffffff"/>
+                                                        <rect x="11" y="14" width="2" height="6" fill="#ffffff"/>
+                                                        <rect x="11" y="15" width="9" height="2" fill="#80e0ff"/>
+                                                        <rect x="11" y="19" width="9" height="2" fill="#ffffff"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Браузер</span>
+                                            </div>
+
+                                            <!-- 3. Корзина (неактивная) -->
+                                            <div class="win95-desk-icon is-inactive" aria-disabled="true">
+                                                <span class="win95-icon-slot is-desk" data-win95-icon="trash">
+                                                    <img alt="Корзина" class="hidden" />
+                                                    <svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <polygon points="9,27 18,30 25,27 17,24" fill="#004040"/>
+                                                        <polygon points="6,6 15,3 26,7 19,11" fill="#808080" stroke="#000000" stroke-width="1"/>
+                                                        <polygon points="8,6 15,4 23,7 18,9" fill="#404040"/>
+                                                        <polygon points="6,6 19,11 17,28 9,24" fill="#d4d0c8" stroke="#000000" stroke-width="1"/>
+                                                        <polygon points="7,7 11,9 11,24 10,23" fill="#ffffff"/>
+                                                        <polygon points="19,11 26,7 23,25 17,28" fill="#909090" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="11" y="13" width="4" height="2" fill="#008000"/>
+                                                        <rect x="10" y="15" width="2" height="4" fill="#00a800"/>
+                                                        <rect x="15" y="15" width="2" height="4" fill="#008000"/>
+                                                        <rect x="11" y="19" width="5" height="2" fill="#00a800"/>
+                                                        <rect x="12" y="15" width="3" height="4" fill="#d4d0c8"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Корзина</span>
+                                            </div>
+
+                                            <!-- 4. Приложение «Ёлка» (активная) -->
+                                            <button id="btn-desk-elko" type="button" class="win95-desk-icon is-active" title="Открыть «Ёлка»">
+                                                <span class="win95-icon-slot is-desk" data-win95-icon="elko">
+                                                    <img alt="Ёлка" class="hidden" />
+                                                    <svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="9" y="29" width="14" height="2" fill="#004040"/>
+                                                        <rect x="15" y="1" width="2" height="5" fill="#ffff00"/>
+                                                        <rect x="13" y="3" width="6" height="2" fill="#ffff00"/>
+                                                        <polygon points="16,5 10,12 22,12" fill="#008000" stroke="#000000" stroke-width="1"/>
+                                                        <polygon points="15,7 12,11 16,11" fill="#00c000"/>
+                                                        <polygon points="16,10 7,19 25,19" fill="#008000" stroke="#000000" stroke-width="1"/>
+                                                        <polygon points="15,12 9,18 16,18" fill="#00c000"/>
+                                                        <polygon points="16,16 5,25 27,25" fill="#006000" stroke="#000000" stroke-width="1"/>
+                                                        <polygon points="15,18 7,24 16,24" fill="#008000"/>
+                                                        <rect x="12" y="10" width="2" height="2" fill="#ff0000"/>
+                                                        <rect x="18" y="13" width="2" height="2" fill="#00ffff"/>
+                                                        <rect x="11" y="16" width="2" height="2" fill="#ffff00"/>
+                                                        <rect x="19" y="17" width="2" height="2" fill="#ff0080"/>
+                                                        <rect x="14" y="20" width="2" height="2" fill="#00ffff"/>
+                                                        <rect x="14" y="25" width="4" height="3" fill="#804000" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="10" y="28" width="12" height="2" fill="#dfdfdf" stroke="#000000" stroke-width="1"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Ёлка</span>
+                                            </button>
+
+                                            <!-- 5. Пасхалка «Сапёр» (активная) -->
+                                            <button id="btn-desk-mines" type="button" class="win95-desk-icon is-active" title="Открыть «Сапёр»">
+                                                <span class="win95-icon-slot is-desk" data-win95-icon="mines">
+                                                    <img alt="Сапёр" class="hidden" />
+                                                    <svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="2" y="2" width="28" height="28" fill="#c0c0c0" stroke="#000000" stroke-width="1"/>
+                                                        <rect x="3" y="3" width="26" height="2" fill="#ffffff"/>
+                                                        <rect x="3" y="3" width="2" height="26" fill="#ffffff"/>
+                                                        <rect x="27" y="4" width="2" height="25" fill="#808080"/>
+                                                        <rect x="4" y="27" width="25" height="2" fill="#808080"/>
+                                                        <rect x="15" y="5" width="2" height="22" fill="#000000"/>
+                                                        <rect x="5" y="15" width="22" height="2" fill="#000000"/>
+                                                        <rect x="8" y="8" width="3" height="3" fill="#000000"/>
+                                                        <rect x="21" y="8" width="3" height="3" fill="#000000"/>
+                                                        <rect x="8" y="21" width="3" height="3" fill="#000000"/>
+                                                        <rect x="21" y="21" width="3" height="3" fill="#000000"/>
+                                                        <rect x="10" y="9" width="12" height="14" fill="#000000"/>
+                                                        <rect x="9" y="10" width="14" height="12" fill="#000000"/>
+                                                        <rect x="11" y="11" width="4" height="4" fill="#ffffff"/>
+                                                        <rect x="20" y="19" width="1" height="6" fill="#000000"/>
+                                                        <polygon points="21,19 26,21 21,23" fill="#ff0000"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Сапёр</span>
+                                            </button>
+                                        </div>
+
+                                        <!-- ОКНО 1: Приложение «Ёлка» (с иконкой окна из KoteEg/Images) -->
+                                        <div id="win95-elko-window" class="win95-app-window">
+                                            <div class="win95-titlebar">
+                                                <div class="win95-title-left">
+                                                    <span class="win95-icon-slot is-mini" data-win95-icon="elko">
+                                                        <img alt="" class="hidden" />
+                                                        <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                            <rect x="7" y="1" width="2" height="2" fill="#ffff00"/>
+                                                            <polygon points="8,3 4,8 12,8" fill="#00c000"/>
+                                                            <polygon points="8,6 2,13 14,13" fill="#008000"/>
+                                                            <rect x="7" y="13" width="2" height="2" fill="#804000"/>
+                                                        </svg>
+                                                    </span>
+                                                    <span class="truncate">Ёлка — C:\ELKA95.EXE</span>
+                                                </div>
+                                                <div class="flex items-center gap-0.5 shrink-0">
+                                                    <button id="btn-elko-minimize" type="button" class="win95-winbtn" title="Свернуть на рабочий стол">_</button>
+                                                    <button id="btn-elko-close" type="button" class="win95-winbtn" title="Закрыть окно">×</button>
+                                                </div>
+                                            </div>
+
+                                            <div id="oldpc-console-pane" class="win95-console-pane" title="Нажмите, чтобы сразу дописать текст">
+                                                <div id="oldpc-text-scroll" class="oldpc-text-scroll pixel-scroll pr-1 text-[12px] sm:text-[13.5px] leading-snug text-green-300 oldpc-crt-text whitespace-pre-line break-words">
+                                                    <span id="oldpc-output"></span><span id="oldpc-caret" class="oldpc-caret"></span>
+                                                </div>
+                                                <div class="mt-1 pt-1 border-t border-green-500/25 flex items-center justify-between gap-2 text-[9px] sm:text-[9.5px] text-green-400/80 shrink-0">
+                                                    <span id="oldpc-status-line">&gt; НАЖМИ [← BACKSPACE]</span>
+                                                    <span id="oldpc-msg-id" class="shrink-0">INTRO</span>
+                                                </div>
+                                            </div>
+
+                                            <div class="win95-statusbar">
+                                                <div id="oldpc-seen-count" class="win95-status-cell">Фраз: 0/43</div>
+                                                <div id="oldpc-cpu-stat" class="win95-status-cell grow">CPU 8% • 42°C</div>
+                                                <div id="oldpc-fps-stat" class="win95-status-cell text-emerald-900">60 FPS</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- ОКНО 2 (ПАСХАЛКА): Мини-игра «Сапёр» Windows 95 (с иконкой окна) -->
+                                        <div id="win95-mines-window" class="win95-app-window hidden">
+                                            <div class="win95-titlebar">
+                                                <div class="win95-title-left">
+                                                    <span class="win95-icon-slot is-mini" data-win95-icon="mines">
+                                                        <img alt="" class="hidden" />
+                                                        <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                            <rect x="1" y="1" width="14" height="14" fill="#c0c0c0"/>
+                                                            <rect x="7" y="2" width="2" height="12" fill="#000"/>
+                                                            <rect x="2" y="7" width="12" height="2" fill="#000"/>
+                                                            <rect x="4" y="4" width="8" height="8" fill="#000"/>
+                                                            <rect x="5" y="5" width="2" height="2" fill="#fff"/>
+                                                        </svg>
+                                                    </span>
+                                                    <span class="truncate">Сапёр (8×8)</span>
+                                                </div>
+                                                <div class="flex items-center gap-0.5 shrink-0">
+                                                    <button id="btn-mines-minimize" type="button" class="win95-winbtn" title="Свернуть на рабочий стол">_</button>
+                                                    <button id="btn-mines-close" type="button" class="win95-winbtn" title="Закрыть «Сапёр»">×</button>
+                                                </div>
+                                            </div>
+
+                                            <div class="mines-body">
+                                                <div class="mines-topbar">
+                                                    <div id="mines-counter" class="mines-led">010</div>
+                                                    <div class="flex items-center gap-1">
+                                                        <button id="btn-mines-reset" type="button" class="mines-ctrl-btn" title="Новая игра">🙂</button>
+                                                        <button id="btn-mines-flagmode" type="button" class="mines-ctrl-btn" title="Режим: открыть / флаг">⛏</button>
+                                                    </div>
+                                                    <div id="mines-timer" class="mines-led">000</div>
+                                                </div>
+
+                                                <div class="mines-board-frame">
+                                                    <div id="mines-grid" class="mines-grid" aria-label="Поле Сапёра 8 на 8"></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Всплывающее меню «Пуск» Windows 95 -->
+                                    <div id="win95-start-menu" class="win95-start-menu hidden" role="menu">
+                                        <div class="win95-start-sidebar" aria-hidden="true">
+                                            <span>Windows<b>95</b></span>
+                                        </div>
+                                        <div class="win95-start-items">
+                                            <button id="btn-start-elko" type="button" class="win95-start-item" role="menuitem">
+                                                <span class="win95-icon-slot is-menu" data-win95-icon="elko">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="7" y="1" width="2" height="2" fill="#ffff00"/>
+                                                        <polygon points="8,3 4,8 12,8" fill="#00c000"/>
+                                                        <polygon points="8,6 2,13 14,13" fill="#008000"/>
+                                                        <rect x="7" y="13" width="2" height="2" fill="#804000"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Ёлка</span>
+                                            </button>
+
+                                            <button id="btn-start-mines" type="button" class="win95-start-item" role="menuitem">
+                                                <span class="win95-icon-slot is-menu" data-win95-icon="mines">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="7" y="2" width="2" height="12" fill="#000"/>
+                                                        <rect x="2" y="7" width="12" height="2" fill="#000"/>
+                                                        <rect x="4" y="4" width="8" height="8" fill="#000"/>
+                                                        <rect x="5" y="5" width="2" height="2" fill="#fff"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Сапёр</span>
+                                            </button>
+
+                                            <div class="win95-start-sep"></div>
+
+                                            <button id="btn-start-restart" type="button" class="win95-start-item" role="menuitem">
+                                                <span class="win95-icon-slot is-menu" data-win95-icon="restart">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="2" y="2" width="12" height="9" fill="#c0c0c0" stroke="#000" stroke-width="1"/>
+                                                        <rect x="4" y="4" width="8" height="5" fill="#008080"/>
+                                                        <path d="M5,13 h6 v2 h-6 z" fill="#808080"/>
+                                                        <rect x="6" y="5" width="4" height="3" fill="#ffff00"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Перезагрузить</span>
+                                            </button>
+
+                                            <button id="btn-start-shutdown" type="button" class="win95-start-item" role="menuitem">
+                                                <span class="win95-icon-slot is-menu" data-win95-icon="shutdown">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="2" y="2" width="12" height="9" fill="#c0c0c0" stroke="#000" stroke-width="1"/>
+                                                        <rect x="4" y="4" width="8" height="5" fill="#000080"/>
+                                                        <rect x="7" y="5" width="2" height="3" fill="#ff3333"/>
+                                                        <rect x="4" y="12" width="8" height="2" fill="#808080" stroke="#000" stroke-width="0.6"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Завершить работу</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Панель задач Windows 95: Пуск + иконки открытых окон + трей Ru и динамик -->
+                                    <div class="win95-taskbar">
+                                        <div class="flex items-center gap-1 min-w-0">
+                                            <button id="btn-oldpc-start" type="button" class="win95-start-btn cursor-pointer">
+                                                <span class="win95-icon-slot is-mini" data-win95-icon="start">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 13 11" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="0" y="2" width="1" height="1" fill="#000"/>
+                                                        <rect x="1" y="4" width="1" height="1" fill="#000"/>
+                                                        <rect x="0" y="7" width="1" height="1" fill="#000"/>
+                                                        <rect x="3" y="1" width="4" height="4" fill="#e52521" stroke="#000" stroke-width="0.6"/>
+                                                        <rect x="8" y="2" width="4" height="4" fill="#43b047" stroke="#000" stroke-width="0.6"/>
+                                                        <rect x="2" y="6" width="4" height="4" fill="#049cd8" stroke="#000" stroke-width="0.6"/>
+                                                        <rect x="7" y="7" width="4" height="4" fill="#fbd000" stroke="#000" stroke-width="0.6"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Пуск</span>
+                                            </button>
+
+                                            <button id="taskbtn-elko" type="button" class="win95-task-btn is-active">
+                                                <span class="win95-icon-slot is-mini" data-win95-icon="elko">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="7" y="1" width="2" height="2" fill="#ffff00"/>
+                                                        <polygon points="8,3 4,8 12,8" fill="#00c000"/>
+                                                        <polygon points="8,6 2,13 14,13" fill="#008000"/>
+                                                        <rect x="7" y="13" width="2" height="2" fill="#804000"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Ёлка</span>
+                                            </button>
+
+                                            <button id="taskbtn-mines" type="button" class="win95-task-btn hidden">
+                                                <span class="win95-icon-slot is-mini" data-win95-icon="mines">
+                                                    <img alt="" class="hidden" />
+                                                    <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                                                        <rect x="7" y="2" width="2" height="12" fill="#000"/>
+                                                        <rect x="2" y="7" width="12" height="2" fill="#000"/>
+                                                        <rect x="4" y="4" width="8" height="8" fill="#000"/>
+                                                        <rect x="5" y="5" width="2" height="2" fill="#fff"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Сапёр</span>
+                                            </button>
+                                        </div>
+                                        <div class="win95-tray">
+                                            <span class="win95-tray-lang">Ru</span>
+                                            <span class="win95-icon-slot" style="width:11px;height:11px;" data-win95-icon="sound">
+                                                <img alt="" class="hidden" />
+                                                <svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">
+                                                    <rect x="1" y="4" width="3" height="4" fill="#808000" stroke="#000" stroke-width="0.8"/>
+                                                    <polygon points="4,4 7,1 7,11 4,8" fill="#ffff00" stroke="#000" stroke-width="0.8"/>
+                                                    <rect x="9" y="4" width="1" height="4" fill="#000"/>
+                                                    <rect x="11" y="3" width="1" height="6" fill="#000"/>
+                                                </svg>
+                                            </span>
+                                            <span id="oldpc-tray-fps" class="text-emerald-800">60fps</span>
+                                            <span id="oldpc-clock">00:00</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Подбородок монитора: шильдик, решётка динамика и индикаторы (без «К ЁЛКЕ») -->
+                    <div class="oldpc-monitor-chin">
+                        <div class="oldpc-brand-badge">
+                            <span class="inline-block w-2 h-2 bg-red-500"></span>
+                            <span class="inline-block w-2 h-2 bg-yellow-400"></span>
+                            <span class="inline-block w-2 h-2 bg-emerald-400"></span>
+                            <span class="pixel-font text-[8px] sm:text-[9px] text-[#f5efe0] ml-0.5">WIN-95</span>
+                        </div>
+                        <div class="oldpc-speaker-grill" aria-hidden="true"></div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <div id="oldpc-hdd-led" class="oldpc-led hdd" title="Жёсткий диск"></div>
+                            <div id="oldpc-power-led" class="oldpc-led" title="Питание ВКЛ"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Единственная большая механическая кнопка BACKSPACE -->
+                <div class="oldpc-single-deck">
+                    <div class="oldpc-single-well">
+                        <button id="btn-oldpc-backspace" type="button" class="oldpc-backspace-key" title="Нажми Backspace">
+                            <span class="pixel-font text-[11px] sm:text-xs leading-none">← BACKSPACE</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Всплывающее уведомление (вместо alert) -->
+        <div id="status-toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 hidden px-3.5 py-1.5 rounded bg-black/95 border border-green-400/50 text-xs text-green-300 shadow-lg pointer-events-none whitespace-nowrap"></div>
+
+        <!-- Нижняя панель управления -->
+        <div class="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 max-w-[97vw]">
+            <div class="term-dock flex items-center gap-1 sm:gap-1.5 px-2 py-2 rounded-xl">
+                <button id="btn-back-tree-dock" type="button" class="term-btn active hidden px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap" title="Вернуться к ёлке">
+                    ← К ёлке
+                </button>
+                <button id="btn-music" type="button" class="term-btn flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap" title="Включить / выключить звук">
+                    <span>♪</span>
+                    <span id="music-label">Звук</span>
+                </button>
+                <button id="btn-track" type="button" class="term-btn px-2 sm:px-2.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap" title="Сменить мелодию">
+                    ⏭ <span id="track-num">1/4</span>
+                </button>
+                <button id="btn-rotate" type="button" class="term-btn px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap" title="Пауза / Вращение ёлки">
+                    Ёлка
+                </button>
+                <button id="btn-crt" type="button" class="term-btn active px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap" title="Включить / выключить CRT-эффект">
+                    CRT
+                </button>
+                <button id="btn-reset" type="button" class="term-btn w-9 h-9 flex items-center justify-center rounded-lg text-sm" title="Повторить анимацию появления">
+                    ↺
+                </button>
+            </div>
+        </div>
+
+        <!-- Слои CRT-эффекта -->
+        <div class="crt-scanlines"></div>
+        <div class="crt-vignette"></div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // КОНФИГУРАЦИЯ ИКОНОК ИЗ GITHUB (https://github.com/KoteEg/Images) И РЕСУРСОВ (v15)
+        // =========================================================================
+        const GITHUB_ICONS_REPO = 'KoteEg/Images';
+
+        // Опциональные ручные имена файлов из KoteEg/Images (если оставить пустыми — подхватятся автоматически по названию!)
+        const GITHUB_ICON_OVERRIDES = {
+            mycomp: '',
+            browser: '',
+            trash: '',
+            elko: '',
+            mines: '',
+            start: '',
+            sound: '',
+            restart: '',
+            shutdown: ''
+        };
+
+        const OLD_PC_ASSETS = {
+            win95LogoUrls: [
+                'https://commons.wikimedia.org/wiki/Special:FilePath/Windows_95_stacked_logo.svg',
+                'https://commons.wikimedia.org/wiki/Special:FilePath/Windows_95_logo.svg'
+            ],
+            win95StartupAudioUrls: [
+                'https://commons.wikimedia.org/wiki/Special:FilePath/Microsoft_Windows_95_Startup_Sound.wav',
+                'https://www.myinstants.com/media/sounds/the-microsoft-sound.mp3'
+            ]
+        };
+
+        const GIFT_PHOTOS = {
+            0: {
+                urls: [
+                    'https://raw.githubusercontent.com/KoteEg/-/main/IMG_20261210_093056_514.jpg',
+                    'https://cdn.jsdelivr.net/gh/KoteEg/-@main/IMG_20261210_093056_514.jpg',
+                    'IMG_20261210_093056_514.jpg'
+                ],
+                mainText: 'Ага, помнишь? Это было в 2026 году! Невероятно осознавать, что это было так недавно, год назад какой-то, хотя по ощущениям прошёл лишь миг.',
+                footText: '*Эта открытка выглядит так упорото, хорошо, что ИИ стал ещё лучше по сравнению с прошлыми годами.'
+            }
+        };
+
+        const OLD_PC_PHRASES = [
+            'Следующий год будет наполнен тревогой.',
+            'Я не может предсказать события, но я надеется, что ты будешь больше играть в игры.',
+            'ПОЧЕМУ ТЫ НЕ ИГРАЕШЬ В ИГРЫ?!!',
+            'Интересный факт: KoteEg хотел сделать Recap, но не смог реализовать эту идею из-за малого количества данных. Ты знаешь, что нужно делать в 2027 году.',
+            'Это была незабываемая ночь...',
+            'Смерть огонька не будет забыта никогда... НИКОГДА!',
+            'Звезда... секрет...',
+            'оввоаговлчдадаьссаодйжйзйаьащалалсооаоалааллалалашлкьввтзахйхзшйнйрчиичьсбюйь',
+            'Интересный факт: KoteEg очень случайно придумал идею с особыми открытками для особых людей – да-да, это про тебя.',
+            'Повторите попытку.',
+            'Интересный факт: KoteEg создавал эту открытку на протяжении 6 дней подряд.',
+            'Интересный факт: для того чтобы создать эту открытку с помощью ИИ, у KoteEg\'а ушло 56 запросов с учётом ошибок ИИ, галлюцинаций, исправлений и переделок.',
+            'Ты умрёшь на летней сессии.',
+            'Анекдот:\nЗаходит в бар для вампиров богатый вампир-аристократ и говорит:\n\n– Мне, пожалуйста, кровь девственницы, четвёртую группу.\nВыпивает и уходит. Заходит вампир среднего достатка:\n\n– Мне кровь первой группы.\nВыпивает и уходит. Заходит бомж-вампир:\n\n– Мне, пожалуйста, стакан кипятка.\nЕму наливают, после чего он достаёт тампон со словами:\n\n– Чайком побалуемся!',
+            'Пиши чаще.',
+            'К концу года ты выйдешь настоящим манипулятором и, возможно, психом. Это так, предсказание.',
+            'Надеюсь, ты перестанешь смотреть спойлеры, деточка... Это правда отвратительно...',
+            'Да. Просто да – вопрос придумай сама.',
+            'Нет. Даже не думай об этом – я всё вижу.',
+            'Иди купи себе что-нибудь вкусное. Это не предсказание, а необходимость.',
+            'Главный совет на 2027 – не ешь жёлтый снег, а тем более розовый, а то с кем мне ещё ходить на квесты?',
+            'Тебя накроет внезапный приступ мотивации в три часа ночи – к утру от него не останется и следа.',
+            'В кармане какой-то старой куртки тебя до сих пор ждёт забытая купюра или чек из 2024.',
+            'В этом году ты минимум сто раз откроешь холодильник, постоишь, посмотришь внутрь и закроешь его, ничего не взяв.',
+            'Случайный факт: осьминоги иногда бьют рыб просто так, из вредности. Живи теперь с этой информацией.',
+            'В следующем году один из твоих носков бесследно исчезнет.',
+            'Ты купишь абсолютно бесполезную вещь, положишь её и забудешь.',
+            'Как тебе магнитофон? Сто процентов, ты забила на то, чтобы его перепрограммировать.',
+            'В этом году тебя сильно удивит человек, от которого ты вообще ничего такого не ожидала. Не я? Чёрт...',
+            'Маленькое напоминание: если ты не будешь пить, то ты умрёшь...',
+            'Лучше бы тебя на хоррор-квесте хлестали, а не меня.',
+            'Вероятность найти в этом году новое странное хобби – примерно 67%.',
+            'Прогноз на год: ничего не изменится.',
+            'Если в этом году к тебе подойдёт уличный кот, это значит, что ты доступна к отношениям. Не дай ревновать своим двум котам, имена которых я забыл.',
+            'Зима, хоррор-квест – будет, да?',
+            'Твой главный талант в новом году – быть офигевшей, ведь тебе жёстко везёт с парами в вузе.',
+            'Скоро тебе приснится сон, связанный с кем-то из знакомых.',
+            'Ты недооцениваешь, насколько ты на самом деле крутая. Пора это исправлять.',
+            'С Новым годом!',
+            'Я на самом деле часть с помощью ИИ сгенерировал, однако хочу заверить: больше половины здесь писал я, остальное здесь для объёма.',
+            'Ух ты, пухты!',
+            'Давай в ДБД днём 1 января, а то офигевшая – не играешь совсем.',
+            'Интересный факт: в одном из сообщений была или будет подсказка, связанная с тем, что ты сейчас делаешь, – не проморгай.'
+        ];
+
+        // =========================================================================
+        // 2D-движок с Z-буфером, оригинальной пиксельной шероховатостью (+10% плотности)
+        // и цветовым объёмом снега на платформе
+        // =========================================================================
+        const canvas = document.getElementById('tree-canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        const offCanvas = document.createElement('canvas');
+        const offCtx = offCanvas.getContext('2d');
+        let bufW = 240;
+        let bufH = 240;
+        let imgData = null;
+        let pixels32 = null;
+        let zBuffer = null;
+        let hitBuffer = null;
+
+        let pointCount = 0;
+        let pX, pY, pZ;
+        let nX, nY, nZ;
+        let cR, cG, cB;
+        let pEmissive, pDelay, pRand, pBold;
+        let pGiftId, pPart;
+        const postcardPixelIndices = [];
+
+        const ornaments = [];
+        const gifts = [];
+        const sparkles = [];
+        const snowFlakes = [];
+        const STAR_Y = 2.81;
+        const BASE_TOP_Y = -2.05;
+
+        let userPaused = false;
+        let crtEnabled = true;
+        let cameraMode = 'tree';
+        let focusedGiftId = -1;
+        let modeTimer = 0;
+
+        const DEFAULT_ROT_X = 0.16;
+        const DEFAULT_ZOOM = 1.0;
+
+        let targetRotY = 0;
+        let currentRotY = 0;
+        let targetRotX = DEFAULT_ROT_X;
+        let currentRotX = DEFAULT_ROT_X;
+        let targetZoom = DEFAULT_ZOOM;
+        let currentZoom = DEFAULT_ZOOM;
+        let targetPanX = 0;
+        let currentPanX = 0;
+        let targetPanY = 0;
+        let currentPanY = 0;
+
+        let spawnProgress = 0;
+        const SPAWN_DURATION = 3.4;
+
+        let lastTime = 0;
+        let elapsed = 0;
+
+        let currentFps = 60;
+        let fpsFrames = 0;
+        let fpsAccum = 0;
+
+        const LIGHT_LEN = Math.hypot(-0.84, 0.36, 0.42);
+        const LIGHT_X = -0.84 / LIGHT_LEN;
+        const LIGHT_Y = 0.36 / LIGHT_LEN;
+        const LIGHT_Z = 0.42 / LIGHT_LEN;
+
+        function createSeededRandom(seed) {
+            let s = seed >>> 0;
+            return function () {
+                s = (s * 1664525 + 1013904223) >>> 0;
+                return s / 4294967296;
+            };
+        }
+        const rand = createSeededRandom(20261209);
+        const randRange = (min, max) => min + rand() * (max - min);
+
+        function showToast(msg) {
+            const toast = document.getElementById('status-toast');
+            const overlay = document.getElementById('gift-overlay');
+            if (!toast) return;
+            toast.style.top = overlay && !overlay.classList.contains('hidden') ? '4.75rem' : '1.25rem';
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => toast.classList.add('hidden'), 2400);
+        }
+
+        function resizeCanvas() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            canvas.width = Math.floor(w * dpr);
+            canvas.height = Math.floor(h * dpr);
+            ctx.imageSmoothingEnabled = false;
+
+            const targetPixelSize = w < 640 ? 2.5 : 3.0;
+            bufW = Math.max(160, Math.min(360, Math.round(w / targetPixelSize)));
+            bufH = Math.max(190, Math.min(340, Math.round(h / targetPixelSize)));
+
+            offCanvas.width = bufW;
+            offCanvas.height = bufH;
+            imgData = offCtx.createImageData(bufW, bufH);
+            pixels32 = new Uint32Array(imgData.data.buffer);
+            zBuffer = new Float32Array(bufW * bufH);
+            hitBuffer = new Int8Array(bufW * bufH);
+        }
+
+        // =========================================================================
+        // Автозагрузка иконок из https://github.com/KoteEg/Images
+        // =========================================================================
+        function applyWin95IconUrl(iconKey, url) {
+            if (!url) return;
+            const slots = document.querySelectorAll(`[data-win95-icon="${iconKey}"]`);
+            slots.forEach((slot) => {
+                const img = slot.querySelector('img');
+                const svg = slot.querySelector('svg');
+                if (!img) return;
+                img.onload = () => {
+                    img.classList.remove('hidden');
+                    if (svg) svg.classList.add('hidden');
+                };
+                img.onerror = () => {
+                    img.classList.add('hidden');
+                    if (svg) svg.classList.remove('hidden');
+                };
+                img.src = url;
+            });
+        }
+
+        async function loadIconsFromGitHubRepo() {
+            // 1) Применяем ручные переопределения, если указаны
+            Object.entries(GITHUB_ICON_OVERRIDES).forEach(([key, fname]) => {
+                if (fname) {
+                    const url = /^https?:\/\//i.test(fname)
+                        ? fname
+                        : `https://raw.githubusercontent.com/${GITHUB_ICONS_REPO}/main/${encodeURIComponent(fname)}`;
+                    applyWin95IconUrl(key, url);
+                }
+            });
+
+            // 2) Автоматически запрашиваем список файлов из публичного репозитория KoteEg/Images
+            try {
+                const resp = await fetch(`https://api.github.com/repos/${GITHUB_ICONS_REPO}/contents`, {
+                    headers: { Accept: 'application/vnd.github.v3+json' }
+                });
+                if (!resp.ok) return;
+                const items = await resp.json();
+                if (!Array.isArray(items)) return;
+
+                const imageFiles = items.filter((item) =>
+                    item && item.type === 'file' && /\.(png|ico|svg|webp|jpe?g|gif)$/i.test(item.name)
+                );
+
+                // Правила сопоставления имён файлов (русский, транслит и английский)
+                const matchers = {
+                    mycomp: /(my[_ -]?comp|computer|comp|pc|monitor|мой|комп|пк)/i,
+                    trash: /(trash|recycle|bin|korz|musor|корз|мусор|урна)/i,
+                    browser: /(browser|explorer|internet|\bie\b|msn|net|network|globe|брауз|интернет|сеть|эксплор)/i,
+                    elko: /(yolka|elka|elko|tree|xmas|christmas|ёлк|елк|дерев)/i,
+                    mines: /(mine|saper|sapper|bomb|winmine|сапер|сапёр|мин|бомб)/i,
+                    start: /(start|win95|windows|flag|пуск|флаг)/i,
+                    sound: /(sound|vol|speaker|audio|звук|динам)/i,
+                    restart: /(restart|reboot|reset|перезаг)/i,
+                    shutdown: /(shut|power|off|turnoff|выкл|заверш)/i
+                };
+
+                Object.entries(matchers).forEach(([key, regex]) => {
+                    if (GITHUB_ICON_OVERRIDES[key]) return;
+                    const found = imageFiles.find((f) => regex.test(f.name));
+                    if (found && found.download_url) {
+                        applyWin95IconUrl(key, found.download_url);
+                    }
+                });
+            } catch {
+                // Если сеть/лимит API недоступны — спокойно остаются встроенные пиксельные SVG Win95
+            }
+        }
+
+        // =========================================================================
+        // Предзагрузка фото открытки, логотипа, звука и иконок Windows 95
+        // =========================================================================
+        function tintPostcardFromImage(img) {
+            try {
+                if (!postcardPixelIndices.length || !cR) return;
+                const sCanvas = document.createElement('canvas');
+                sCanvas.width = 32;
+                sCanvas.height = 20;
+                const sCtx = sCanvas.getContext('2d');
+                sCtx.drawImage(img, 0, 0, 32, 20);
+                const data = sCtx.getImageData(0, 0, 32, 20).data;
+
+                for (let k = 0; k < postcardPixelIndices.length; k++) {
+                    const { idx, u, v } = postcardPixelIndices[k];
+                    const px = Math.max(0, Math.min(31, Math.floor(u * 31)));
+                    const py = Math.max(0, Math.min(19, Math.floor((1 - v) * 19)));
+                    const off = (py * 32 + px) * 4;
+                    cR[idx] = data[off];
+                    cG[idx] = data[off + 1];
+                    cB[idx] = data[off + 2];
+                }
+            } catch {}
+        }
+
+        function preloadWin95Logo() {
+            const realLogo = document.getElementById('oldpc-win95-real-logo');
+            const fallbackLogo = document.getElementById('oldpc-win95-fallback-logo');
+            const urls = OLD_PC_ASSETS.win95LogoUrls;
+            if (!realLogo || !urls || !urls.length) return;
+
+            let idx = 0;
+            const tryNext = () => {
+                if (idx >= urls.length) {
+                    realLogo.classList.add('hidden');
+                    if (fallbackLogo) fallbackLogo.classList.remove('hidden');
+                    return;
+                }
+                realLogo.onload = () => {
+                    realLogo.classList.remove('hidden');
+                    if (fallbackLogo) fallbackLogo.classList.add('hidden');
+                };
+                realLogo.onerror = () => tryNext();
+                realLogo.src = urls[idx++];
+            };
+            tryNext();
+        }
+
+        function preloadAssets() {
+            const cfg = GIFT_PHOTOS[0];
+            if (cfg && cfg.urls && cfg.urls.length) {
+                const probe = new Image();
+                probe.crossOrigin = 'anonymous';
+                probe.onload = () => tintPostcardFromImage(probe);
+                probe.onerror = () => {};
+                probe.src = cfg.urls[0];
+            }
+            preloadWin95Logo();
+            initWin95StartupAudio();
+            loadIconsFromGitHubRepo();
+        }
+
+        // =========================================================================
+        // ПОДАРОК №0: Открытка 2026
+        // =========================================================================
+        let activePhotoLoadToken = 0;
+        let typingTimer = null;
+        let modalCloseTimer = null;
+        let isTypingActive = false;
+        let activeTypingGiftId = 0;
+
+        function stopTextTyping() {
+            if (typingTimer) {
+                clearTimeout(typingTimer);
+                typingTimer = null;
+            }
+            isTypingActive = false;
+        }
+
+        function finishTextTypingImmediately() {
+            const cfg = GIFT_PHOTOS[activeTypingGiftId];
+            if (!cfg) return;
+            stopTextTyping();
+
+            const mainEl = document.getElementById('note-main-text');
+            const footEl = document.getElementById('note-foot-text');
+            const footWrap = document.getElementById('note-footnote-wrap');
+            const caretMain = document.getElementById('note-caret-main');
+            const caretFoot = document.getElementById('note-caret-foot');
+
+            if (mainEl) mainEl.textContent = cfg.mainText;
+            if (footWrap) footWrap.classList.remove('hidden');
+            if (footEl) footEl.textContent = cfg.footText;
+            if (caretMain) caretMain.classList.add('hidden');
+            if (caretFoot) caretFoot.classList.remove('hidden');
+        }
+
+        function startTextTyping(giftId) {
+            const cfg = GIFT_PHOTOS[giftId];
+            if (!cfg) return;
+            stopTextTyping();
+
+            activeTypingGiftId = giftId;
+            isTypingActive = true;
+
+            const mainEl = document.getElementById('note-main-text');
+            const footEl = document.getElementById('note-foot-text');
+            const footWrap = document.getElementById('note-footnote-wrap');
+            const caretMain = document.getElementById('note-caret-main');
+            const caretFoot = document.getElementById('note-caret-foot');
+
+            if (!mainEl || !footEl || !footWrap) return;
+
+            mainEl.textContent = '';
+            footEl.textContent = '';
+            footWrap.classList.add('hidden');
+            caretMain.classList.remove('hidden');
+            caretFoot.classList.add('hidden');
+
+            const mainStr = cfg.mainText;
+            const footStr = cfg.footText;
+            let phase = 'main';
+            let pos = 0;
+
+            const typeNext = () => {
+                if (!isTypingActive) return;
+
+                if (phase === 'main') {
+                    if (pos < mainStr.length) {
+                        const ch = mainStr[pos++];
+                        mainEl.textContent += ch;
+                        let delay = 28;
+                        if (ch === ',' || ch === '–' || ch === '—') delay = 140;
+                        else if (ch === '.' || ch === '!' || ch === '?') delay = 260;
+                        else if (ch === ' ') delay = 20;
+                        typingTimer = setTimeout(typeNext, delay);
+                    } else {
+                        phase = 'foot';
+                        pos = 0;
+                        typingTimer = setTimeout(() => {
+                            if (!isTypingActive) return;
+                            caretMain.classList.add('hidden');
+                            footWrap.classList.remove('hidden');
+                            caretFoot.classList.remove('hidden');
+                            typeNext();
+                        }, 420);
+                    }
+                } else {
+                    if (pos < footStr.length) {
+                        const ch = footStr[pos++];
+                        footEl.textContent += ch;
+                        let delay = 26;
+                        if (ch === ',') delay = 130;
+                        else if (ch === '.' || ch === '!' || ch === '?') delay = 220;
+                        else if (ch === ' ') delay = 18;
+                        typingTimer = setTimeout(typeNext, delay);
+                    } else {
+                        isTypingActive = false;
+                        typingTimer = null;
+                    }
+                }
+            };
+
+            typingTimer = setTimeout(typeNext, 440);
+        }
+
+        function loadPhotoWithFallbacks(giftId) {
+            const imgEl = document.getElementById('gift-photo-img');
+            const loadingEl = document.getElementById('photo-loading');
+            const errorEl = document.getElementById('photo-error');
+            const cfg = GIFT_PHOTOS[giftId];
+            if (!imgEl || !loadingEl || !errorEl || !cfg || !cfg.urls.length) return;
+
+            const token = ++activePhotoLoadToken;
+            let idx = 0;
+
+            imgEl.classList.add('hidden');
+            errorEl.classList.add('hidden');
+            loadingEl.classList.remove('hidden');
+
+            const tryNext = () => {
+                if (token !== activePhotoLoadToken) return;
+                if (idx >= cfg.urls.length) {
+                    loadingEl.classList.add('hidden');
+                    errorEl.classList.remove('hidden');
+                    return;
+                }
+                const currentUrl = cfg.urls[idx++];
+                imgEl.onload = () => {
+                    if (token !== activePhotoLoadToken) return;
+                    loadingEl.classList.add('hidden');
+                    errorEl.classList.add('hidden');
+                    imgEl.classList.remove('hidden');
+                };
+                imgEl.onerror = () => {
+                    if (token !== activePhotoLoadToken) return;
+                    tryNext();
+                };
+                imgEl.src = currentUrl;
+            };
+
+            tryNext();
+        }
+
+        function openPhotoModal(gift) {
+            const modal = document.getElementById('photo-modal');
+            const titleEl = document.getElementById('photo-modal-title');
+            const subEl = document.getElementById('photo-modal-sub');
+            if (!modal || !titleEl || !subEl) return;
+
+            if (modalCloseTimer) {
+                clearTimeout(modalCloseTimer);
+                modalCloseTimer = null;
+            }
+
+            const openedCount = gifts.filter((item) => item.isOpened).length;
+            titleEl.textContent = '★ ОТКРЫТКА 2026';
+            subEl.textContent = `Открыто подарков: ${openedCount}/${gifts.length}`;
+
+            modal.classList.remove('hidden', 'is-closing', 'is-open');
+            void modal.offsetWidth;
+            modal.classList.add('is-open');
+
+            setBackButtonVisible(true);
+            loadPhotoWithFallbacks(gift.id);
+            startTextTyping(gift.id);
+        }
+
+        function closePhotoModal() {
+            activePhotoLoadToken++;
+            stopTextTyping();
+            const modal = document.getElementById('photo-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            modal.classList.remove('is-open');
+            modal.classList.add('is-closing');
+
+            if (modalCloseTimer) clearTimeout(modalCloseTimer);
+            modalCloseTimer = setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('is-closing');
+                modalCloseTimer = null;
+            }, 220);
+        }
+
+        // =========================================================================
+        // ПОДАРОК №1: Старый Компьютер (Windows 95 + Пуск + «Ёлка» + «Сапёр»)
+        // =========================================================================
+        const OLD_PC_INTRO_TEXT =
+            'Привет! Ты включила старый компьютер «Ёлка-95».\n\n' +
+            'Эта программа генерирует случайные фразы: здесь спрятаны предсказания на 2027 год, странные факты, локальные шутки и пара секретов (всего 43 штуки).\n\n' +
+            'Нажми на большую кнопку [← BACKSPACE] снизу, чтобы сгенерировать первую фразу!\n' +
+            '(Чтобы выключить компьютер – нажми «Пуск» → «Завершить работу».)';
+
+        let oldPcDeck = [];
+        const oldPcSeenSet = new Set();
+        let oldPcCurrentPhrase = '';
+        let oldPcHasStartedPhrases = false;
+        let oldPcTypingTimer = null;
+        let oldPcCloseTimer = null;
+        const oldPcBootTimers = [];
+        let oldPcState = 'off'; // 'off' | 'booting' | 'ready' | 'shutting_down'
+        let oldPcIsBusy = false;
+        let oldPcCpuLoad = 8;
+        let oldPcTemp = 41;
+        let cachedReverbBuffer = null;
+
+        let elkoWinState = 'open';
+        let minesWinState = 'closed';
+        let activeWin95App = 'elko';
+        let startMenuOpen = false;
+
+        let win95AudioEl = null;
+        let win95AudioReady = false;
+        let win95AudioPrimed = false;
+
+        function initWin95StartupAudio() {
+            const urls = OLD_PC_ASSETS.win95StartupAudioUrls;
+            if (!urls || !urls.length) return;
+            win95AudioEl = new Audio();
+            win95AudioEl.preload = 'auto';
+            win95AudioEl.volume = 0.85;
+
+            const tryLoad = (idx) => {
+                if (idx >= urls.length) {
+                    win95AudioReady = false;
+                    return;
+                }
+                win95AudioEl.oncanplaythrough = () => { win95AudioReady = true; };
+                win95AudioEl.onerror = () => { win95AudioReady = false; tryLoad(idx + 1); };
+                win95AudioEl.src = urls[idx];
+                try { win95AudioEl.load(); } catch {}
+            };
+            tryLoad(0);
+        }
+
+        function primeWin95AudioOnGesture() {
+            ensureAudioCtx();
+            if (!win95AudioEl || win95AudioPrimed) return;
+            win95AudioPrimed = true;
+            try {
+                win95AudioEl.muted = true;
+                const p = win95AudioEl.play();
+                if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                        win95AudioEl.pause();
+                        win95AudioEl.currentTime = 0;
+                        win95AudioEl.muted = false;
+                    }).catch(() => {
+                        win95AudioEl.muted = false;
+                        win95AudioPrimed = false;
+                    });
+                } else {
+                    win95AudioEl.pause();
+                    win95AudioEl.currentTime = 0;
+                    win95AudioEl.muted = false;
+                }
+            } catch {
+                win95AudioEl.muted = false;
+                win95AudioPrimed = false;
+            }
+        }
+
+        function refillOldPcDeck() {
+            oldPcDeck = OLD_PC_PHRASES.map((_, idx) => idx);
+            for (let i = oldPcDeck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = oldPcDeck[i];
+                oldPcDeck[i] = oldPcDeck[j];
+                oldPcDeck[j] = tmp;
+            }
+        }
+
+        function clearOldPcBootTimers() {
+            while (oldPcBootTimers.length) {
+                clearTimeout(oldPcBootTimers.pop());
+            }
+        }
+
+        function setOldPcHddLed(active) {
+            const led = document.getElementById('oldpc-hdd-led');
+            if (led) led.classList.toggle('active', active);
+        }
+
+        function setOldPcPowerLed(on) {
+            const led = document.getElementById('oldpc-power-led');
+            if (led) led.classList.toggle('power-off', !on);
+        }
+
+        function stopOldPcTyping() {
+            if (oldPcTypingTimer) {
+                clearTimeout(oldPcTypingTimer);
+                oldPcTypingTimer = null;
+            }
+            oldPcIsBusy = false;
+            setOldPcHddLed(false);
+        }
+
+        function setStartMenuOpen(open) {
+            startMenuOpen = open;
+            const menu = document.getElementById('win95-start-menu');
+            const btn = document.getElementById('btn-oldpc-start');
+            if (menu) menu.classList.toggle('hidden', !open);
+            if (btn) btn.classList.toggle('is-open', open);
+        }
+
+        function updateOldPcLiveTelemetry() {
+            const modal = document.getElementById('oldpc-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            const fpsVal = Math.max(15, Math.min(144, currentFps));
+            const winFps = document.getElementById('oldpc-fps-stat');
+            const trayFps = document.getElementById('oldpc-tray-fps');
+            const cpuEl = document.getElementById('oldpc-cpu-stat');
+            const clockEl = document.getElementById('oldpc-clock');
+
+            if (winFps) winFps.textContent = `${fpsVal} FPS`;
+            if (trayFps) trayFps.textContent = `${fpsVal}fps`;
+
+            const targetCpu = oldPcState === 'booting' ? 88 : (oldPcIsBusy ? 56 : 6);
+            oldPcCpuLoad = Math.round(oldPcCpuLoad * 0.65 + (targetCpu + Math.random() * 8) * 0.35);
+            const targetTemp = 41 + Math.round(oldPcCpuLoad * 0.08);
+            oldPcTemp = Math.round(oldPcTemp * 0.8 + targetTemp * 0.2);
+
+            if (cpuEl) cpuEl.textContent = `CPU ${oldPcCpuLoad}% • ${oldPcTemp}°C`;
+
+            if (clockEl) {
+                const d = new Date();
+                clockEl.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            }
+        }
+
+        function getReverbImpulseBuffer(ac) {
+            if (cachedReverbBuffer && cachedReverbBuffer.sampleRate === ac.sampleRate) {
+                return cachedReverbBuffer;
+            }
+            const length = Math.floor(ac.sampleRate * 2.4);
+            const impulse = ac.createBuffer(2, length, ac.sampleRate);
+            for (let ch = 0; ch < 2; ch++) {
+                const data = impulse.getChannelData(ch);
+                for (let i = 0; i < length; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.7);
+                }
+            }
+            cachedReverbBuffer = impulse;
+            return impulse;
+        }
+
+        function playNoiseBurst(startTime, duration, filterFreq, qVal, volume) {
+            if (!audioCtx) return;
+            const sampleCount = Math.max(64, Math.floor(audioCtx.sampleRate * duration));
+            const buffer = audioCtx.createBuffer(1, sampleCount, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < sampleCount; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.32));
+            }
+            const src = audioCtx.createBufferSource();
+            src.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(filterFreq, startTime);
+            filter.Q.setValueAtTime(qVal, startTime);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(volume, startTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+            src.start(startTime);
+            src.stop(startTime + duration + 0.01);
+        }
+
+        function playMechanicalKeyClick(isBigKey = true) {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                playNoiseBurst(now, isBigKey ? 0.025 : 0.016, isBigKey ? 2050 : 3000, 1.7, isBigKey ? 0.16 : 0.09);
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(isBigKey ? 142 : 210, now);
+                osc.frequency.exponentialRampToValueAtTime(isBigKey ? 42 : 76, now + 0.042);
+                gain.gain.setValueAtTime(isBigKey ? 0.16 : 0.085, now);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.046);
+                osc.connect(gain);
+                gain.connect(ac.destination);
+                osc.start(now);
+                osc.stop(now + 0.052);
+                playNoiseBurst(now + 0.048, 0.014, 3400, 2.2, 0.048);
+            } catch {}
+        }
+
+        function playHddSeekSound(clicks = 5) {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                for (let i = 0; i < clicks; i++) {
+                    const t = now + i * 0.072 + Math.random() * 0.032;
+                    playNoiseBurst(t, 0.020, 1100 + Math.random() * 850, 3.2, 0.075);
+                    playTone(96 + Math.random() * 44, t, 0.026, 'sawtooth', 0.028);
+                }
+            } catch {}
+        }
+
+        function playPcPowerAndBiosSequence() {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                playNoiseBurst(now, 0.038, 840, 1.0, 0.18);
+
+                [60, 120].forEach((hz, idx) => {
+                    const osc = ac.createOscillator();
+                    const gain = ac.createGain();
+                    osc.type = idx === 0 ? 'sawtooth' : 'sine';
+                    osc.frequency.setValueAtTime(hz, now + 0.02);
+                    const lp = ac.createBiquadFilter();
+                    lp.type = 'lowpass';
+                    lp.frequency.setValueAtTime(220, now + 0.02);
+
+                    gain.gain.setValueAtTime(0.0001, now + 0.02);
+                    gain.gain.linearRampToValueAtTime(idx === 0 ? 0.055 : 0.045, now + 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+
+                    osc.connect(lp);
+                    lp.connect(gain);
+                    gain.connect(ac.destination);
+                    osc.start(now + 0.02);
+                    osc.stop(now + 0.70);
+                });
+
+                const hddOsc = ac.createOscillator();
+                const hddGain = ac.createGain();
+                hddOsc.type = 'sine';
+                hddOsc.frequency.setValueAtTime(155, now + 0.18);
+                hddOsc.frequency.exponentialRampToValueAtTime(450, now + 2.6);
+                hddGain.gain.setValueAtTime(0.0001, now + 0.18);
+                hddGain.gain.linearRampToValueAtTime(0.020, now + 0.85);
+                hddGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
+                hddOsc.connect(hddGain);
+                hddGain.connect(ac.destination);
+                hddOsc.start(now + 0.18);
+                hddOsc.stop(now + 3.05);
+
+                const beepOsc = ac.createOscillator();
+                const beepFilter = ac.createBiquadFilter();
+                const beepGain = ac.createGain();
+                beepOsc.type = 'square';
+                beepOsc.frequency.setValueAtTime(980, now + 0.82);
+                beepFilter.type = 'bandpass';
+                beepFilter.frequency.setValueAtTime(1200, now + 0.82);
+                beepFilter.Q.setValueAtTime(1.4, now + 0.82);
+                beepGain.gain.setValueAtTime(0.0001, now + 0.82);
+                beepGain.gain.linearRampToValueAtTime(0.075, now + 0.83);
+                beepGain.gain.setValueAtTime(0.075, now + 0.94);
+                beepGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.96);
+                beepOsc.connect(beepFilter);
+                beepFilter.connect(beepGain);
+                beepGain.connect(ac.destination);
+                beepOsc.start(now + 0.82);
+                beepOsc.stop(now + 0.98);
+            } catch {}
+        }
+
+        function playWin95StartupChime() {
+            if (win95AudioEl && (win95AudioReady || win95AudioEl.readyState >= 2)) {
+                try {
+                    win95AudioEl.muted = false;
+                    win95AudioEl.currentTime = 0;
+                    const p = win95AudioEl.play();
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => playSynthesizedWin95Startup());
+                    }
+                    return;
+                } catch {}
+            }
+            playSynthesizedWin95Startup();
+        }
+
+        function playSynthesizedWin95Startup() {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+
+                const master = ac.createGain();
+                master.gain.setValueAtTime(0.85, now);
+                const dry = ac.createGain();
+                dry.gain.setValueAtTime(0.60, now);
+                const wet = ac.createGain();
+                wet.gain.setValueAtTime(0.60, now);
+
+                const convolver = ac.createConvolver();
+                convolver.buffer = getReverbImpulseBuffer(ac);
+
+                master.connect(dry);
+                dry.connect(ac.destination);
+                master.connect(convolver);
+                convolver.connect(wet);
+                wet.connect(ac.destination);
+
+                const playBellNote = (note, offset, dur, vol) => {
+                    const freq = noteToFreq(note);
+                    if (!freq) return;
+                    const t0 = now + offset;
+                    const carrier = ac.createOscillator();
+                    const mod = ac.createOscillator();
+                    const modGain = ac.createGain();
+                    const env = ac.createGain();
+
+                    carrier.type = 'sine';
+                    carrier.frequency.setValueAtTime(freq, t0);
+                    mod.type = 'sine';
+                    mod.frequency.setValueAtTime(freq * 2.0, t0);
+
+                    modGain.gain.setValueAtTime(freq * 1.15, t0);
+                    modGain.gain.exponentialRampToValueAtTime(freq * 0.08, t0 + Math.min(0.65, dur));
+
+                    env.gain.setValueAtTime(0.0001, t0);
+                    env.gain.linearRampToValueAtTime(vol, t0 + 0.025);
+                    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+                    mod.connect(modGain);
+                    modGain.connect(carrier.frequency);
+                    carrier.connect(env);
+                    env.connect(master);
+
+                    carrier.start(t0);
+                    mod.start(t0);
+                    carrier.stop(t0 + dur + 0.05);
+                    mod.stop(t0 + dur + 0.05);
+                };
+
+                const playWarmPad = (notes, offset, attack, dur, vol) => {
+                    const t0 = now + offset;
+                    const padFilter = ac.createBiquadFilter();
+                    padFilter.type = 'lowpass';
+                    padFilter.frequency.setValueAtTime(650, t0);
+                    padFilter.frequency.linearRampToValueAtTime(1950, t0 + attack * 1.4);
+                    padFilter.frequency.exponentialRampToValueAtTime(520, t0 + dur);
+                    padFilter.connect(master);
+
+                    notes.forEach((n) => {
+                        const baseFreq = noteToFreq(n);
+                        if (!baseFreq) return;
+                        [-0.003, 0.003].forEach((detune) => {
+                            const osc = ac.createOscillator();
+                            const env = ac.createGain();
+                            osc.type = 'triangle';
+                            osc.frequency.setValueAtTime(baseFreq * (1 + detune), t0);
+
+                            env.gain.setValueAtTime(0.0001, t0);
+                            env.gain.linearRampToValueAtTime(vol / notes.length, t0 + attack);
+                            env.gain.setValueAtTime((vol / notes.length) * 0.82, t0 + Math.max(attack + 0.1, dur * 0.55));
+                            env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+                            osc.connect(env);
+                            env.connect(padFilter);
+                            osc.start(t0);
+                            osc.stop(t0 + dur + 0.06);
+                        });
+                    });
+                };
+
+                playWarmPad(['Eb3', 'Bb3', 'G4'], 0.00, 0.40, 1.9, 0.14);
+                playWarmPad(['Ab2', 'Eb3', 'C4', 'G4'], 1.25, 0.30, 1.65, 0.15);
+                playWarmPad(['Eb2', 'Bb2', 'Eb3', 'G3', 'F4'], 2.20, 0.40, 2.8, 0.19);
+
+                playBellNote('Eb5', 0.08, 1.05, 0.075);
+                playBellNote('Bb4', 0.42, 0.98, 0.068);
+                playBellNote('G4',  0.76, 1.05, 0.062);
+                playBellNote('Eb5', 1.06, 1.05, 0.068);
+                playBellNote('Bb5', 1.42, 1.45, 0.078);
+                playBellNote('F5',  1.76, 1.40, 0.060);
+                playBellNote('Eb5', 2.25, 2.55, 0.074);
+                playBellNote('G5',  2.34, 2.45, 0.066);
+                playBellNote('Bb5', 2.43, 2.35, 0.062);
+                playBellNote('F6',  2.52, 2.10, 0.036);
+            } catch {}
+        }
+
+        // Нисходящий аккорд завершения работы Windows 95 + щелчок отключения питания
+        function playWin95ShutdownChime() {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                playTone(noteToFreq('Bb5'), now, 0.24, 'sine', 0.055);
+                playTone(noteToFreq('G5'), now + 0.16, 0.26, 'sine', 0.055);
+                playTone(noteToFreq('Eb5'), now + 0.32, 0.34, 'triangle', 0.060);
+                playTone(noteToFreq('Bb4'), now + 0.48, 0.45, 'sine', 0.065);
+                playNoiseBurst(now + 0.92, 0.04, 720, 1.2, 0.14);
+            } catch {}
+        }
+
+        function playWin95Ding() {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                playTone(noteToFreq('Eb5'), now, 0.28, 'sine', 0.055);
+                playTone(noteToFreq('G5'), now + 0.015, 0.30, 'triangle', 0.048);
+                playTone(noteToFreq('Bb5'), now + 0.03, 0.34, 'sine', 0.045);
+            } catch {}
+        }
+
+        function playSoftConsoleTick() {
+            try {
+                if (!audioCtx || audioCtx.state !== 'running') return;
+                playTone(620 + Math.random() * 140, audioCtx.currentTime, 0.015, 'square', 0.014);
+            } catch {}
+        }
+
+        function setOldPcView(viewName) {
+            const bios = document.getElementById('oldpc-bios-view');
+            const splash = document.getElementById('oldpc-win95-splash');
+            const desktop = document.getElementById('oldpc-desktop-view');
+            const shutdown = document.getElementById('oldpc-shutdown-view');
+            if (bios) bios.classList.toggle('hidden', viewName !== 'bios');
+            if (splash) splash.classList.toggle('hidden', viewName !== 'splash');
+            if (desktop) desktop.classList.toggle('hidden', viewName !== 'desktop');
+            if (shutdown) shutdown.classList.toggle('hidden', viewName !== 'shutdown');
+        }
+
+        function syncWin95WindowsUI() {
+            const elkoWin = document.getElementById('win95-elko-window');
+            const minesWin = document.getElementById('win95-mines-window');
+            const taskElko = document.getElementById('taskbtn-elko');
+            const taskMines = document.getElementById('taskbtn-mines');
+
+            if (elkoWin) elkoWin.classList.toggle('hidden', elkoWinState !== 'open');
+            if (minesWin) minesWin.classList.toggle('hidden', minesWinState !== 'open');
+
+            if (taskElko) {
+                taskElko.classList.toggle('hidden', elkoWinState === 'closed');
+                taskElko.classList.toggle('is-active', elkoWinState === 'open' && activeWin95App === 'elko');
+            }
+            if (taskMines) {
+                taskMines.classList.toggle('hidden', minesWinState === 'closed');
+                taskMines.classList.toggle('is-active', minesWinState === 'open' && activeWin95App === 'mines');
+            }
+        }
+
+        function openWin95App(appName) {
+            setStartMenuOpen(false);
+            if (appName === 'elko') {
+                elkoWinState = 'open';
+                if (minesWinState === 'open') minesWinState = 'minimized';
+                activeWin95App = 'elko';
+            } else if (appName === 'mines') {
+                const wasClosed = minesWinState === 'closed';
+                minesWinState = 'open';
+                if (elkoWinState === 'open') elkoWinState = 'minimized';
+                activeWin95App = 'mines';
+                if (wasClosed || !minesBoard.length) {
+                    initMinesweeperGame();
+                }
+            }
+            syncWin95WindowsUI();
+        }
+
+        function minimizeWin95App(appName) {
+            setStartMenuOpen(false);
+            if (appName === 'elko') elkoWinState = 'minimized';
+            else if (appName === 'mines') minesWinState = 'minimized';
+            activeWin95App = 'none';
+            syncWin95WindowsUI();
+        }
+
+        function closeWin95App(appName) {
+            setStartMenuOpen(false);
+            if (appName === 'elko') {
+                stopOldPcTyping();
+                elkoWinState = 'closed';
+            } else if (appName === 'mines') {
+                stopMinesTimer();
+                minesWinState = 'closed';
+            }
+            activeWin95App = 'none';
+            syncWin95WindowsUI();
+        }
+
+        function finishOldPcTypingImmediately() {
+            if (!oldPcIsBusy || !oldPcCurrentPhrase) return;
+            stopOldPcTyping();
+            const outEl = document.getElementById('oldpc-output');
+            const statusEl = document.getElementById('oldpc-status-line');
+            const scrollEl = document.getElementById('oldpc-text-scroll');
+            if (outEl) outEl.textContent = oldPcCurrentPhrase;
+            if (statusEl) statusEl.textContent = '> НАЖМИ [← BACKSPACE]';
+            if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+        }
+
+        function showOldPcIntro() {
+            stopOldPcTyping();
+            oldPcHasStartedPhrases = false;
+            oldPcCurrentPhrase = OLD_PC_INTRO_TEXT;
+            oldPcIsBusy = true;
+            setOldPcHddLed(true);
+
+            const outEl = document.getElementById('oldpc-output');
+            const msgIdEl = document.getElementById('oldpc-msg-id');
+            const seenEl = document.getElementById('oldpc-seen-count');
+            const statusEl = document.getElementById('oldpc-status-line');
+            const scrollEl = document.getElementById('oldpc-text-scroll');
+
+            if (msgIdEl) msgIdEl.textContent = 'INTRO';
+            if (seenEl) seenEl.textContent = `Фраз: ${oldPcSeenSet.size}/${OLD_PC_PHRASES.length}`;
+            if (outEl) outEl.textContent = '';
+            if (statusEl) statusEl.textContent = '> ИНИЦИАЛИЗАЦИЯ...';
+            if (scrollEl) scrollEl.scrollTop = 0;
+
+            let pos = 0;
+            const stepIntro = () => {
+                if (!oldPcIsBusy) return;
+                if (pos < OLD_PC_INTRO_TEXT.length) {
+                    const ch = OLD_PC_INTRO_TEXT[pos++];
+                    if (outEl) outEl.textContent += ch;
+                    if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+                    setOldPcHddLed(pos % 6 < 2);
+                    if (pos % 5 === 0 && ch !== ' ' && ch !== '\n') playSoftConsoleTick();
+                    const delay = ch === '\n' ? 80 : (ch === '.' || ch === '!' ? 105 : 13);
+                    oldPcTypingTimer = setTimeout(stepIntro, delay);
+                } else {
+                    oldPcIsBusy = false;
+                    oldPcTypingTimer = null;
+                    setOldPcHddLed(false);
+                    if (statusEl) statusEl.textContent = '> НАЖМИ [← BACKSPACE]';
+                }
+            };
+            stepIntro();
+        }
+
+        function requestNextOldPcPhrase() {
+            if (oldPcState !== 'ready') return;
+            stopOldPcTyping();
+            oldPcHasStartedPhrases = true;
+
+            if (oldPcDeck.length === 0) refillOldPcDeck();
+
+            const phraseIdx = oldPcDeck.pop();
+            const phrase = OLD_PC_PHRASES[phraseIdx];
+            oldPcCurrentPhrase = phrase;
+            oldPcSeenSet.add(phraseIdx);
+            oldPcIsBusy = true;
+            setOldPcHddLed(true);
+
+            const screenEl = document.getElementById('oldpc-screen');
+            const outEl = document.getElementById('oldpc-output');
+            const msgIdEl = document.getElementById('oldpc-msg-id');
+            const seenEl = document.getElementById('oldpc-seen-count');
+            const statusEl = document.getElementById('oldpc-status-line');
+            const scrollEl = document.getElementById('oldpc-text-scroll');
+
+            if (msgIdEl) msgIdEl.textContent = `MSG #${String(phraseIdx + 1).padStart(2, '0')}`;
+            if (seenEl) seenEl.textContent = `Фраз: ${oldPcSeenSet.size}/${OLD_PC_PHRASES.length}`;
+
+            if (screenEl) {
+                screenEl.classList.remove('is-glitching', 'is-warming', 'is-powering-off');
+                void screenEl.offsetWidth;
+                screenEl.classList.add('is-glitching');
+            }
+
+            if (outEl) outEl.textContent = '> ЧТЕНИЕ СЕКТОРА C:\\ELKA95.EXE...';
+            if (statusEl) statusEl.textContent = '> ЗАГРУЗКА...';
+            if (scrollEl) scrollEl.scrollTop = 0;
+
+            playHddSeekSound(3);
+
+            oldPcTypingTimer = setTimeout(() => {
+                if (!oldPcIsBusy) return;
+                if (outEl) outEl.textContent = '';
+                if (statusEl) statusEl.textContent = '> ВЫВОД ДАННЫХ...';
+
+                let pos = 0;
+                const baseSpeed = phrase.length > 180 ? 11 : 21;
+
+                const stepChar = () => {
+                    if (!oldPcIsBusy) return;
+                    if (pos < phrase.length) {
+                        const ch = phrase[pos++];
+                        if (outEl) outEl.textContent += ch;
+                        if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+                        setOldPcHddLed(pos % 4 < 2);
+                        if (pos % 4 === 0 && ch !== ' ' && ch !== '\n') playSoftConsoleTick();
+
+                        let delay = baseSpeed;
+                        if (ch === '\n') delay = 130;
+                        else if (ch === '.' || ch === '!' || ch === '?') delay = baseSpeed * 5;
+                        else if (ch === ',' || ch === '–') delay = baseSpeed * 3;
+                        else if (ch === ' ') delay = Math.max(6, baseSpeed * 0.7);
+
+                        oldPcTypingTimer = setTimeout(stepChar, delay);
+                    } else {
+                        oldPcIsBusy = false;
+                        oldPcTypingTimer = null;
+                        setOldPcHddLed(false);
+                        if (statusEl) {
+                            statusEl.textContent = oldPcSeenSet.size === OLD_PC_PHRASES.length
+                                ? '> ВСЕ 43 ФРАЗЫ ОТКРЫТЫ!'
+                                : '> НАЖМИ [← BACKSPACE]';
+                        }
+                        if (oldPcSeenSet.size === OLD_PC_PHRASES.length) playWin95Ding();
+                    }
+                };
+                stepChar();
+            }, 240);
+        }
+
+        function finishWin95BootAndShowIntro() {
+            clearOldPcBootTimers();
+            oldPcState = 'ready';
+            setOldPcHddLed(false);
+            setOldPcPowerLed(true);
+            setStartMenuOpen(false);
+            setOldPcView('desktop');
+            elkoWinState = 'open';
+            minesWinState = 'closed';
+            activeWin95App = 'elko';
+            syncWin95WindowsUI();
+            updateOldPcLiveTelemetry();
+            showOldPcIntro();
+        }
+
+        function startWin95BootSequence() {
+            clearOldPcBootTimers();
+            stopOldPcTyping();
+            stopMinesTimer();
+            setStartMenuOpen(false);
+            if (win95AudioEl) {
+                try { win95AudioEl.pause(); win95AudioEl.currentTime = 0; } catch {}
+            }
+            oldPcState = 'booting';
+            setOldPcPowerLed(true);
+
+            const biosMem = document.getElementById('oldpc-bios-mem');
+            const biosLog = document.getElementById('oldpc-bios-log');
+            const splashStatus = document.getElementById('oldpc-splash-status');
+            const screenEl = document.getElementById('oldpc-screen');
+
+            if (biosMem) biosMem.textContent = '0';
+            if (biosLog) biosLog.textContent = '';
+            if (splashStatus) splashStatus.textContent = 'Запуск Microsoft Windows 95...';
+
+            setOldPcView('bios');
+            setOldPcHddLed(true);
+            playPcPowerAndBiosSequence();
+
+            if (screenEl) {
+                screenEl.classList.remove('is-glitching', 'is-warming', 'is-powering-off');
+                void screenEl.offsetWidth;
+                screenEl.classList.add('is-warming');
+            }
+
+            const memSteps = [
+                { t: 500,  mem: '2048',  log: '' },
+                { t: 950,  mem: '4096',  log: '' },
+                { t: 1400, mem: '8192',  log: 'Detecting IDE Primary Master   ... QUANTUM FIREBALL 1.2GB', seek: 4 },
+                { t: 1950, mem: '12288', log: 'Detecting IDE Primary Master   ... QUANTUM FIREBALL 1.2GB\nDetecting IDE Secondary Master ... MITSUMI CD-ROM 8X' },
+                { t: 2550, mem: '16384', log: 'Detecting IDE Primary Master   ... QUANTUM FIREBALL 1.2GB\nDetecting IDE Secondary Master ... MITSUMI CD-ROM 8X\nFloppy Drive A: 1.44M, 3.5 in.', seek: 5 },
+                { t: 3250, mem: '16384', log: 'Detecting IDE Primary Master   ... QUANTUM FIREBALL 1.2GB\nDetecting IDE Secondary Master ... MITSUMI CD-ROM 8X\nFloppy Drive A: 1.44M, 3.5 in.\n\nVerifying DMI Pool Data ........' },
+                { t: 3850, mem: '16384', log: 'Detecting IDE Primary Master   ... QUANTUM FIREBALL 1.2GB\nDetecting IDE Secondary Master ... MITSUMI CD-ROM 8X\nFloppy Drive A: 1.44M, 3.5 in.\n\nVerifying DMI Pool Data ........ OK\nStarting Windows 95...', seek: 6 }
+            ];
+
+            memSteps.forEach((step) => {
+                oldPcBootTimers.push(setTimeout(() => {
+                    if (biosMem) biosMem.textContent = step.mem;
+                    if (biosLog && step.log) biosLog.textContent = step.log;
+                    setOldPcHddLed(true);
+                    if (step.seek) playHddSeekSound(step.seek);
+                }, step.t));
+            });
+
+            oldPcBootTimers.push(setTimeout(() => {
+                setOldPcView('splash');
+                playHddSeekSound(6);
+            }, 4350));
+
+            oldPcBootTimers.push(setTimeout(() => {
+                if (splashStatus) splashStatus.textContent = 'Загрузка системных драйверов...';
+                playHddSeekSound(5);
+            }, 5900));
+
+            oldPcBootTimers.push(setTimeout(() => {
+                if (splashStatus) splashStatus.textContent = 'Добро пожаловать в Windows 95';
+                playWin95StartupChime();
+            }, 7200));
+
+            oldPcBootTimers.push(setTimeout(() => {
+                finishWin95BootAndShowIntro();
+            }, 10600));
+        }
+
+        // Завершение работы или перезагрузка через меню «Пуск»
+        function triggerWin95PowerAction(mode) {
+            clearOldPcBootTimers();
+            stopOldPcTyping();
+            stopMinesTimer();
+            setStartMenuOpen(false);
+            oldPcState = 'shutting_down';
+
+            const titleEl = document.getElementById('oldpc-shutdown-title');
+            const subEl = document.getElementById('oldpc-shutdown-sub');
+            const screenEl = document.getElementById('oldpc-screen');
+
+            if (mode === 'restart') {
+                if (titleEl) titleEl.textContent = 'Перезагрузка Windows 95...';
+                if (subEl) subEl.textContent = 'Подождите, система перезапускается.';
+            } else {
+                if (titleEl) titleEl.textContent = 'Завершение работы Windows 95...';
+                if (subEl) subEl.textContent = 'Теперь питание компьютера можно отключить.';
+            }
+
+            setOldPcView('shutdown');
+            playWin95ShutdownChime();
+
+            if (mode === 'restart') {
+                oldPcBootTimers.push(setTimeout(() => {
+                    startWin95BootSequence();
+                }, 1150));
+            } else {
+                oldPcBootTimers.push(setTimeout(() => {
+                    setOldPcPowerLed(false);
+                    if (screenEl) {
+                        screenEl.classList.remove('is-warming', 'is-glitching', 'is-powering-off');
+                        void screenEl.offsetWidth;
+                        screenEl.classList.add('is-powering-off');
+                    }
+                }, 900));
+
+                oldPcBootTimers.push(setTimeout(() => {
+                    returnToTree();
+                }, 1320));
+            }
+        }
+
+        function triggerBackspaceAction() {
+            const btn = document.getElementById('btn-oldpc-backspace');
+            if (btn) {
+                btn.classList.add('is-pressed');
+                setTimeout(() => btn.classList.remove('is-pressed'), 110);
+            }
+            playMechanicalKeyClick(true);
+
+            if (oldPcState === 'booting') {
+                finishWin95BootAndShowIntro();
+                return;
+            }
+            if (oldPcState !== 'ready' || elkoWinState !== 'open' || activeWin95App !== 'elko') {
+                return;
+            }
+            setStartMenuOpen(false);
+            if (!oldPcHasStartedPhrases) {
+                requestNextOldPcPhrase();
+                return;
+            }
+            if (oldPcIsBusy) {
+                finishOldPcTypingImmediately();
+            } else {
+                requestNextOldPcPhrase();
+            }
+        }
+
+        // =========================================================================
+        // ПАСХАЛКА: Мини-игра «Сапёр» Windows 95 (8×8, 10 мин)
+        // =========================================================================
+        const MINES_SIZE = 8;
+        const MINES_TOTAL = 10;
+        const MINE_NUM_COLORS = ['', '#0000ff', '#008000', '#ff0000', '#000080', '#800000', '#008080', '#000000', '#606060'];
+        let minesBoard = [];
+        let minesPlaced = false;
+        let minesGameOver = false;
+        let minesFlagMode = false;
+        let minesElapsed = 0;
+        let minesTimerId = null;
+
+        function stopMinesTimer() {
+            if (minesTimerId) {
+                clearInterval(minesTimerId);
+                minesTimerId = null;
+            }
+        }
+
+        function playMineBoomSound() {
+            try {
+                const ac = ensureAudioCtx();
+                if (!ac) return;
+                const now = ac.currentTime;
+                playNoiseBurst(now, 0.28, 320, 0.7, 0.22);
+                playTone(130, now, 0.25, 'sawtooth', 0.09);
+                playTone(68, now + 0.09, 0.22, 'square', 0.07);
+            } catch {}
+        }
+
+        function updateMinesHeader(faceEmoji = null) {
+            const counterEl = document.getElementById('mines-counter');
+            const timerEl = document.getElementById('mines-timer');
+            const resetBtn = document.getElementById('btn-mines-reset');
+            const flagBtn = document.getElementById('btn-mines-flagmode');
+
+            const flaggedCount = minesBoard.reduce((acc, c) => acc + (c.flagged ? 1 : 0), 0);
+            const left = Math.max(-99, MINES_TOTAL - flaggedCount);
+            if (counterEl) {
+                counterEl.textContent = left < 0
+                    ? '-' + String(Math.abs(left)).padStart(2, '0')
+                    : String(left).padStart(3, '0');
+            }
+            if (timerEl) timerEl.textContent = String(Math.min(999, minesElapsed)).padStart(3, '0');
+            if (resetBtn && faceEmoji) resetBtn.textContent = faceEmoji;
+            if (flagBtn) {
+                flagBtn.textContent = minesFlagMode ? '🚩' : '⛏';
+                flagBtn.classList.toggle('is-flag-mode', minesFlagMode);
+            }
+        }
+
+        function placeMinesSafely(safeIdx) {
+            const safeR = Math.floor(safeIdx / MINES_SIZE);
+            const safeC = safeIdx % MINES_SIZE;
+            const candidates = [];
+
+            for (let i = 0; i < MINES_SIZE * MINES_SIZE; i++) {
+                const r = Math.floor(i / MINES_SIZE);
+                const c = i % MINES_SIZE;
+                if (Math.abs(r - safeR) <= 1 && Math.abs(c - safeC) <= 1) continue;
+                candidates.push(i);
+            }
+            for (let i = candidates.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const t = candidates[i];
+                candidates[i] = candidates[j];
+                candidates[j] = t;
+            }
+            for (let k = 0; k < MINES_TOTAL && k < candidates.length; k++) {
+                minesBoard[candidates[k]].mine = true;
+            }
+
+            for (let r = 0; r < MINES_SIZE; r++) {
+                for (let c = 0; c < MINES_SIZE; c++) {
+                    const idx = r * MINES_SIZE + c;
+                    if (minesBoard[idx].mine) continue;
+                    let cnt = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            const nr = r + dr, nc = c + dc;
+                            if (nr >= 0 && nr < MINES_SIZE && nc >= 0 && nc < MINES_SIZE) {
+                                if (minesBoard[nr * MINES_SIZE + nc].mine) cnt++;
+                            }
+                        }
+                    }
+                    minesBoard[idx].adj = cnt;
+                }
+            }
+            minesPlaced = true;
+            stopMinesTimer();
+            minesTimerId = setInterval(() => {
+                if (!minesGameOver && minesWinState === 'open') {
+                    minesElapsed++;
+                    updateMinesHeader();
+                }
+            }, 1000);
+        }
+
+        function renderMinesGrid() {
+            const gridEl = document.getElementById('mines-grid');
+            if (!gridEl) return;
+            gridEl.innerHTML = '';
+
+            minesBoard.forEach((cell, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'mine-cell';
+                btn.dataset.idx = String(idx);
+
+                if (cell.open) {
+                    btn.classList.add('is-open');
+                    if (cell.boom) {
+                        btn.classList.add('is-boom');
+                        btn.textContent = '💣';
+                    } else if (cell.mine) {
+                        btn.textContent = '💣';
+                    } else if (cell.adj > 0) {
+                        btn.textContent = String(cell.adj);
+                        btn.style.color = MINE_NUM_COLORS[cell.adj] || '#000';
+                    }
+                } else if (cell.flagged) {
+                    btn.textContent = '🚩';
+                }
+
+                btn.addEventListener('click', () => handleMineCellClick(idx, false));
+                btn.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    handleMineCellClick(idx, true);
+                });
+                gridEl.appendChild(btn);
+            });
+        }
+
+        function initMinesweeperGame() {
+            stopMinesTimer();
+            minesPlaced = false;
+            minesGameOver = false;
+            minesElapsed = 0;
+            minesBoard = Array.from({ length: MINES_SIZE * MINES_SIZE }, () => ({
+                mine: false, open: false, flagged: false, boom: false, adj: 0
+            }));
+            updateMinesHeader('🙂');
+            renderMinesGrid();
+        }
+
+        function revealMineCell(startIdx) {
+            const queue = [startIdx];
+            while (queue.length) {
+                const idx = queue.shift();
+                const cell = minesBoard[idx];
+                if (!cell || cell.open || cell.flagged) continue;
+                cell.open = true;
+
+                if (cell.adj === 0 && !cell.mine) {
+                    const r = Math.floor(idx / MINES_SIZE);
+                    const c = idx % MINES_SIZE;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            const nr = r + dr, nc = c + dc;
+                            if (nr >= 0 && nr < MINES_SIZE && nc >= 0 && nc < MINES_SIZE) {
+                                const nIdx = nr * MINES_SIZE + nc;
+                                if (!minesBoard[nIdx].open && !minesBoard[nIdx].flagged) {
+                                    queue.push(nIdx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function handleMineCellClick(idx, isRightClick) {
+            if (minesGameOver) return;
+            const cell = minesBoard[idx];
+            if (!cell || cell.open) return;
+
+            if (isRightClick || minesFlagMode) {
+                cell.flagged = !cell.flagged;
+                playMechanicalKeyClick(false);
+                updateMinesHeader();
+                renderMinesGrid();
+                return;
+            }
+
+            if (cell.flagged) return;
+            if (!minesPlaced) placeMinesSafely(idx);
+
+            if (cell.mine) {
+                cell.boom = true;
+                minesGameOver = true;
+                stopMinesTimer();
+                minesBoard.forEach((c) => { if (c.mine) c.open = true; });
+                playMineBoomSound();
+                updateMinesHeader('😵');
+                renderMinesGrid();
+                return;
+            }
+
+            playSoftConsoleTick();
+            revealMineCell(idx);
+
+            const safeClosed = minesBoard.some((c) => !c.mine && !c.open);
+            if (!safeClosed) {
+                minesGameOver = true;
+                stopMinesTimer();
+                minesBoard.forEach((c) => { if (c.mine) c.flagged = true; });
+                playOpenFanfare();
+                updateMinesHeader('😎');
+            } else {
+                updateMinesHeader('🙂');
+            }
+            renderMinesGrid();
+        }
+
+        function openOldPcModal() {
+            const modal = document.getElementById('oldpc-modal');
+            const subEl = document.getElementById('oldpc-gift-sub');
+            const screenEl = document.getElementById('oldpc-screen');
+            if (!modal) return;
+
+            if (oldPcCloseTimer) {
+                clearTimeout(oldPcCloseTimer);
+                oldPcCloseTimer = null;
+            }
+
+            const openedCount = gifts.filter((item) => item.isOpened).length;
+            if (subEl) subEl.textContent = `ОТКРЫТО: ${openedCount}/${gifts.length}`;
+            if (screenEl) screenEl.classList.remove('is-powering-off');
+
+            setStartMenuOpen(false);
+            setOldPcPowerLed(true);
+            // Для компьютера скрываем кнопку «← К ёлке» — выход через Пуск -> Завершить работу!
+            setBackButtonVisible(false);
+
+            modal.classList.remove('hidden', 'is-closing', 'is-open');
+            void modal.offsetWidth;
+            modal.classList.add('is-open');
+
+            updateOldPcLiveTelemetry();
+            oldPcBootTimers.push(setTimeout(() => startWin95BootSequence(), 260));
+        }
+
+        function closeOldPcModal() {
+            clearOldPcBootTimers();
+            stopOldPcTyping();
+            stopMinesTimer();
+            setStartMenuOpen(false);
+            if (win95AudioEl) {
+                try { win95AudioEl.pause(); win95AudioEl.currentTime = 0; } catch {}
+            }
+            oldPcState = 'off';
+            const modal = document.getElementById('oldpc-modal');
+            const screenEl = document.getElementById('oldpc-screen');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            modal.classList.remove('is-open');
+            modal.classList.add('is-closing');
+
+            if (oldPcCloseTimer) clearTimeout(oldPcCloseTimer);
+            oldPcCloseTimer = setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('is-closing');
+                if (screenEl) screenEl.classList.remove('is-powering-off');
+                oldPcCloseTimer = null;
+            }, 220);
+        }
+
+        // =========================================================================
+        // Генерация 9 узнаваемых 3D-игрушек внутри подарков
+        // =========================================================================
+        function addSurprisePoints(giftId, type, giftDelay, addPtFn) {
+            const pushS = (lx, ly, lz, r, g, b, nx, ny, nz, em = 0.35, bold = 1) => {
+                return addPtFn(lx, ly, lz, r, g, b, nx, ny, nz, em, bold, giftId, 3, giftDelay);
+            };
+
+            const addBoxGrid = (x0, x1, y0, y1, z0, z1, step, colorFn) => {
+                const nxN = Math.max(2, Math.round((x1 - x0) / step));
+                const nyN = Math.max(2, Math.round((y1 - y0) / step));
+                const nzN = Math.max(2, Math.round((z1 - z0) / step));
+                const emit = (face, x, y, z, nx, ny, nz) => {
+                    const c = colorFn(face, x, y, z);
+                    if (!c) return;
+                    pushS(x, y, z, c[0], c[1], c[2], nx, ny, nz, c[3], 1);
+                };
+                for (let ix = 0; ix <= nxN; ix++) {
+                    const x = x0 + (ix / nxN) * (x1 - x0);
+                    for (let iy = 0; iy <= nyN; iy++) {
+                        const y = y0 + (iy / nyN) * (y1 - y0);
+                        emit('front', x, y, z1, 0, 0, 1);
+                        emit('back',  x, y, z0, 0, 0, -1);
+                    }
+                    for (let iz = 0; iz <= nzN; iz++) {
+                        const z = z0 + (iz / nzN) * (z1 - z0);
+                        emit('top', x, y1, z, 0, 1, 0);
+                    }
+                }
+                for (let iz = 0; iz <= nzN; iz++) {
+                    const z = z0 + (iz / nzN) * (z1 - z0);
+                    for (let iy = 0; iy <= nyN; iy++) {
+                        const y = y0 + (iy / nyN) * (y1 - y0);
+                        emit('right', x1, y, z, 1, 0, 0);
+                        emit('left',  x0, y, z, -1, 0, 0);
+                    }
+                }
+            };
+
+            if (type === 'photo') {
+                const pw = 0.28, ph = 0.17;
+                for (let row = 0; row < 16; row++) {
+                    for (let col = 0; col < 24; col++) {
+                        const u = col / 23, v = row / 15;
+                        const lx = (u - 0.5) * pw * 2;
+                        const ly = (v - 0.5) * ph * 2;
+                        const isFrame = col === 0 || col === 23 || row === 0 || row === 15;
+                        const r = isFrame ? 255 : (u < 0.36 ? 90 : 190);
+                        const g = isFrame ? 215 : (u < 0.36 ? 150 : 120);
+                        const b = isFrame ? 75 : (u < 0.36 ? 235 : 95);
+                        const ptIdx = pushS(lx, ly, 0.012, r, g, b, 0, 0.2, 1, isFrame ? 0.9 : 0.72, 1);
+                        if (!isFrame) postcardPixelIndices.push({ idx: ptIdx, u, v });
+                        pushS(lx, ly, -0.012, isFrame ? 245 : 42, isFrame ? 200 : 58, isFrame ? 65 : 48, 0, 0.2, -1, isFrame ? 0.8 : 0.25, 0);
+                    }
+                }
+            } else if (type === 'oldpc') {
+                // Чёткая 3D-модель ретро-компьютера 90-х: системник + ножка + ЭЛТ с Win95 + горб + клавиатура
+                addBoxGrid(-0.23, 0.23, -0.23, -0.14, -0.14, 0.13, 0.036, (face, x, y) => {
+                    if (face === 'front') {
+                        if (x > 0.03 && x < 0.18 && Math.abs(y + 0.185) < 0.017) return [30, 28, 24, 0.10];
+                        if (x > -0.18 && x < -0.13 && Math.abs(y + 0.185) < 0.018) return [72, 255, 130, 0.98];
+                        if (x > -0.11 && x < -0.075 && Math.abs(y + 0.185) < 0.016) return [255, 145, 40, 0.92];
+                    }
+                    return [222, 214, 192, 0.26];
+                });
+
+                addBoxGrid(-0.085, 0.085, -0.14, -0.095, -0.06, 0.06, 0.038, () => [174, 166, 146, 0.22]);
+
+                addBoxGrid(-0.20, 0.20, -0.095, 0.22, -0.055, 0.125, 0.026, (face, x, y) => {
+                    if (face === 'front') {
+                        if (Math.abs(x) < 0.165 && y > -0.052 && y < 0.185) {
+                            if (Math.abs(x) > 0.142 || y < -0.034 || y > 0.164) return [32, 30, 26, 0.14];
+                            if (y > 0.128) return [18, 92, 238, 0.94];
+                            if (y < -0.006) return x < -0.072 ? [70, 225, 118, 0.88] : [206, 208, 212, 0.78];
+                            if (Math.abs(x) < 0.068 && y > 0.015 && y < 0.112) {
+                                if (Math.abs(x) < 0.008 || Math.abs(y - 0.063) < 0.008) return [12, 32, 36, 0.45];
+                                if (x < 0 && y > 0.063) return [245, 58, 52, 0.98];
+                                if (x > 0 && y > 0.063) return [72, 215, 86, 0.98];
+                                if (x < 0 && y < 0.063) return [36, 178, 245, 0.98];
+                                return [255, 222, 42, 0.98];
+                            }
+                            return [0, 152, 152, 0.72];
+                        }
+                        if (x > 0.115 && x < 0.155 && y < -0.062 && y > -0.088) return [74, 255, 130, 0.98];
+                    }
+                    return [234, 226, 204, 0.28];
+                });
+
+                addBoxGrid(-0.13, 0.13, -0.04, 0.16, -0.195, -0.055, 0.038, (face, x, y) => {
+                    if (face === 'back' && Math.abs(x) < 0.08 && y > 0.02 && y < 0.12 && Math.floor((y + 0.1) * 40) % 2 === 0) {
+                        return [85, 80, 68, 0.12];
+                    }
+                    return [208, 200, 178, 0.24];
+                });
+
+                for (let ix = 0; ix <= 12; ix++) {
+                    const x = -0.21 + (ix / 12) * 0.42;
+                    for (let iz = 0; iz <= 4; iz++) {
+                        const z = 0.145 + (iz / 4) * 0.11;
+                        const y = -0.228 + (0.255 - z) * 0.28;
+                        const isInner = ix > 0 && ix < 12 && iz > 0 && iz < 4;
+                        const isBs = isInner && ix >= 9 && iz <= 2;
+                        pushS(
+                            x, y, z,
+                            isBs ? 250 : (isInner ? 148 : 228),
+                            isBs ? 218 : (isInner ? 142 : 220),
+                            isBs ? 124 : (isInner ? 128 : 198),
+                            0, 0.92, 0.35, isBs ? 0.72 : 0.30, 1
+                        );
+                    }
+                }
+            } else if (type === 'crown') {
+                for (let ia = 0; ia < 56; ia++) {
+                    const a = (ia / 56) * Math.PI * 2;
+                    const wave = Math.max(0, Math.cos(a * 5));
+                    const maxH = 0.04 + wave * 0.18;
+                    for (let iy = 0; iy <= 10; iy++) {
+                        const y = -0.11 + (iy / 10) * (maxH + 0.11);
+                        const rad = 0.195 + (y + 0.11) * 0.08;
+                        const isRim = y < -0.06;
+                        const isGem = y > maxH - 0.03 && wave > 0.78;
+                        pushS(
+                            Math.cos(a) * rad, y, Math.sin(a) * rad,
+                            isGem ? 255 : (isRim ? 235 : 255),
+                            isGem ? 42 : (isRim ? 175 : 216),
+                            isGem ? 75 : (isRim ? 35 : 58),
+                            Math.cos(a), 0.25, Math.sin(a), isGem ? 0.95 : 0.48, 1
+                        );
+                    }
+                }
+            } else if (type === 'heart') {
+                for (let it = 0; it < 54; it++) {
+                    const t = (it / 54) * Math.PI * 2;
+                    for (let is = 1; is <= 9; is++) {
+                        const s = is / 9;
+                        const hx = 16 * Math.pow(Math.sin(t), 3) * 0.0125 * s;
+                        const hy = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 0.0125 * s;
+                        const thick = Math.sqrt(Math.max(0, 1 - s * s)) * 0.105;
+                        pushS(hx, hy, thick, 255, 52, 98, hx * 3, hy * 3, 1, 0.58, 1);
+                        pushS(hx, hy, -thick, 240, 42, 88, hx * 3, hy * 3, -1, 0.52, 1);
+                    }
+                }
+            } else if (type === 'console') {
+                addBoxGrid(-0.24, 0.24, -0.12, 0.12, -0.045, 0.045, 0.028, (face, x, y) => {
+                    if (face === 'front') {
+                        if (x < -0.06 && x > -0.19 && Math.abs(y) < 0.065) {
+                            if (Math.abs(y) < 0.022 || Math.abs(x + 0.125) < 0.022) return [32, 36, 44, 0.15];
+                        }
+                        if (Math.abs(x) < 0.045 && y < -0.02 && y > -0.065) return [85, 92, 104, 0.20];
+                        if (Math.hypot(x - 0.145, y - 0.025) < 0.038) return [255, 52, 72, 0.85];
+                        if (Math.hypot(x - 0.075, y + 0.032) < 0.038) return [58, 235, 118, 0.85];
+                        if (Math.abs(x) < 0.20 && Math.abs(y) < 0.088) return [236, 240, 246, 0.30];
+                    }
+                    return [182, 190, 202, 0.22];
+                });
+            } else if (type === 'rocket') {
+                for (let iy = 0; iy <= 22; iy++) {
+                    const y = -0.18 + (iy / 22) * 0.44;
+                    const rad = y > 0.07 ? (0.26 - y) * 0.65 : 0.12;
+                    for (let ia = 0; ia < 24; ia++) {
+                        const a = (ia / 24) * Math.PI * 2;
+                        const isNose = y > 0.07;
+                        const isWin = !isNose && y > -0.02 && y < 0.06 && Math.sin(a) > 0.62;
+                        const isBand = !isNose && y < -0.12;
+                        const col = isWin ? [80, 238, 255] : (isNose || isBand ? [245, 55, 65] : [242, 246, 252]);
+                        pushS(Math.cos(a) * rad, y, Math.sin(a) * rad, col[0], col[1], col[2], Math.cos(a), 0.2, Math.sin(a), isWin ? 0.92 : 0.34, 1);
+                    }
+                }
+                for (let f = 0; f < 3; f++) {
+                    const ang = f * ((Math.PI * 2) / 3);
+                    for (let ir = 0; ir <= 5; ir++) {
+                        const rf = 0.11 + (ir / 5) * 0.11;
+                        for (let iy = 0; iy <= 5; iy++) {
+                            const y = -0.21 + (iy / 5) * (0.14 - ir * 0.015);
+                            pushS(Math.cos(ang) * rf, y, Math.sin(ang) * rf, 245, 58, 65, Math.cos(ang), -0.2, Math.sin(ang), 0.36, 1);
+                        }
+                    }
+                }
+                for (let i = 0; i < 90; i++) {
+                    const y = randRange(-0.31, -0.18);
+                    const r = randRange(0, 0.075 * (1 - (-0.18 - y) / 0.16));
+                    const a = rand() * Math.PI * 2;
+                    pushS(Math.cos(a) * r, y, Math.sin(a) * r, 255, 195, 55, 0, -1, 0, 0.96, 1);
+                }
+            } else if (type === 'candy') {
+                for (let iu = 0; iu <= 44; iu++) {
+                    const u = iu / 44;
+                    let cx = 0, cy = 0;
+                    if (u < 0.62) {
+                        cx = -0.08;
+                        cy = -0.24 + (u / 0.62) * 0.35;
+                    } else {
+                        const ang = Math.PI - ((u - 0.62) / 0.38) * Math.PI * 1.15;
+                        cx = 0.03 + Math.cos(ang) * 0.11;
+                        cy = 0.11 + Math.sin(ang) * 0.11;
+                    }
+                    const stripe = Math.floor(u * 14) % 2 === 0;
+                    for (let it = 0; it < 12; it++) {
+                        const ta = (it / 12) * Math.PI * 2;
+                        const tr = 0.05;
+                        pushS(cx + Math.cos(ta) * tr, cy + Math.sin(ta) * tr * 0.38, Math.sin(ta) * tr, 255, stripe ? 48 : 250, stripe ? 65 : 252, Math.cos(ta), 0.2, Math.sin(ta), 0.45, 1);
+                    }
+                }
+            } else if (type === 'snowman') {
+                const spheres = [
+                    { y: -0.14, r: 0.145, n: 220 },
+                    { y: 0.05, r: 0.108, n: 170 },
+                    { y: 0.195, r: 0.080, n: 140 }
+                ];
+                const G_ANG = 2.39996323;
+                for (const sp of spheres) {
+                    for (let i = 0; i < sp.n; i++) {
+                        const sy = 1 - (2 * (i + 0.5)) / sp.n;
+                        const sinT = Math.sqrt(Math.max(0, 1 - sy * sy));
+                        const phi = i * G_ANG;
+                        const sx = sinT * Math.cos(phi);
+                        const sz = sinT * Math.sin(phi);
+                        const isScarf = sp.y === 0.05 && sy > 0.55;
+                        const isEye = sp.y === 0.195 && sz > 0.72 && sy > 0.12 && sy < 0.42 && Math.abs(sx) > 0.22 && Math.abs(sx) < 0.55;
+                        const rCol = isEye ? 18 : (isScarf ? 250 : 240);
+                        const gCol = isEye ? 22 : (isScarf ? 45 : 248);
+                        const bCol = isEye ? 28 : (isScarf ? 55 : 255);
+                        pushS(sx * sp.r, sp.y + sy * sp.r, sz * sp.r, rCol, gCol, bCol, sx, sy, sz, isScarf ? 0.52 : 0.36, 1);
+                    }
+                }
+                for (let i = 0; i < 24; i++) {
+                    pushS(0, 0.195, 0.08 + (i / 24) * 0.085, 255, 132, 26, 0, 0.2, 1, 0.65, 1);
+                }
+            } else {
+                addBoxGrid(-0.155, 0.155, -0.155, 0.155, -0.155, 0.155, 0.032, (face, x, y, z) => {
+                    const edge = (Math.abs(x) > 0.118 && Math.abs(y) > 0.118) ||
+                                 (Math.abs(y) > 0.118 && Math.abs(z) > 0.118) ||
+                                 (Math.abs(x) > 0.118 && Math.abs(z) > 0.118);
+                    return edge ? [255, 240, 118, 0.96] : [188, 86, 255, 0.52];
+                });
+            }
+        }
+
+        // =========================================================================
+        // Генерация сцены: оригинальная 1x1 пиксельная шероховатость (+10% плотности)
+        // + объёмный по цветам снег на платформе
+        // =========================================================================
+        function generateScenePoints() {
+            const tempX = [], tempY = [], tempZ = [];
+            const tempNX = [], tempNY = [], tempNZ = [];
+            const tempR = [], tempG = [], tempB = [];
+            const tempEm = [], tempDel = [], tempRnd = [], tempBold = [];
+            const tempGiftId = [], tempPart = [];
+
+            function addPt(x, y, z, r, g, b, nx, ny, nz, emissive = 0, bold = 0, giftId = -1, part = 0, customDelay = null) {
+                const idx = tempX.length;
+                tempX.push(x);
+                tempY.push(y);
+                tempZ.push(z);
+                const len = Math.hypot(nx, ny, nz) || 1;
+                tempNX.push(nx / len);
+                tempNY.push(ny / len);
+                tempNZ.push(nz / len);
+                tempR.push(r);
+                tempG.push(g);
+                tempB.push(b);
+                tempEm.push(emissive);
+                tempDel.push(customDelay !== null ? customDelay : Math.max(0, Math.min(1, (y + 2.35) / 5.60)));
+                tempRnd.push(rand());
+                tempBold.push(bold);
+                tempGiftId.push(giftId);
+                tempPart.push(part);
+                return idx;
+            }
+
+            // 1. Заснеженный круглый постамент (+10% плотности, 1x1 зерно, цветовой объём сугробов)
+            const baseRadius = 3.24;
+            const baseHeight = 0.28;
+            const baseTopCount = 11660; // ровно +10% от 10600
+
+            for (let i = 0; i < baseTopCount; i++) {
+                const rad = Math.sqrt(rand()) * baseRadius;
+                const a = rand() * Math.PI * 2;
+                const x = Math.cos(a) * rad;
+                const z = Math.sin(a) * rad;
+                const edge = rad / baseRadius;
+
+                // Органические снежные сугробы (перепады цвета от белых гребней к голубым теням)
+                const driftWave =
+                    Math.sin(x * 1.35 + 0.5) * Math.cos(z * 1.25 - 0.35) * 0.52 +
+                    Math.sin((x - z) * 1.85 + 0.9) * 0.28 +
+                    Math.cos((x + z) * 2.35 - 0.6) * 0.20;
+                const drift01 = Math.max(0, Math.min(1, 0.5 + driftWave * 0.56));
+
+                const dome = (1 - edge * edge) * 0.06;
+                const snowRelief = (drift01 - 0.45) * 0.045 * (0.35 + 0.65 * edge);
+                const y = BASE_TOP_Y + dome + snowRelief + randRange(-0.014, 0.014);
+
+                // Мягкая холодная тень под нижними ветками ёлки + белые шапки сугробов
+                const underTree = Math.max(0, 1 - rad / 1.68);
+                const snowLit = Math.max(0, Math.min(1, drift01 * 0.78 + (1 - edge) * 0.26 - underTree * 0.46));
+                const grain = randRange(0.90, 1.05);
+                const isFrostSparkle = snowLit > 0.70 && rand() < 0.032;
+
+                let sr, sg, sb, sem;
+                if (isFrostSparkle) {
+                    sr = 255; sg = 255; sb = 255; sem = 0.52;
+                } else {
+                    // От глубокой морозно-голубой тени (108, 168, 232) до чистого белого снега (246, 251, 255)
+                    sr = Math.min(255, Math.round((108 + snowLit * 138) * grain));
+                    sg = Math.min(255, Math.round((168 + snowLit * 83) * grain));
+                    sb = Math.min(255, Math.round((232 + snowLit * 23) * grain));
+                    sem = 0.09 + snowLit * 0.14;
+                }
+
+                // Лёгкий наклон нормали по склону сугроба для живого света
+                const nxSlope = Math.cos(x * 1.35 + 0.5) * 0.26 + x * 0.08;
+                const nzSlope = -Math.sin(z * 1.25 - 0.35) * 0.26 + z * 0.08;
+                addPt(x, y, z, sr, sg, sb, nxSlope, 1.0, nzSlope, sem, 0);
+            }
+
+            // Боковая ледяная кромка со снежным переливом сверху вниз (+10% от 3600 = 3960, 1x1 пиксели)
+            for (let i = 0; i < 3960; i++) {
+                const a = rand() * Math.PI * 2;
+                const rad = baseRadius - randRange(0, 0.04);
+                const hRatio = rand();
+                const x = Math.cos(a) * rad;
+                const z = Math.sin(a) * rad;
+                const y = BASE_TOP_Y - hRatio * baseHeight;
+                const topSnow = Math.max(0, 1 - hRatio * 2.2);
+                const shade = 0.66 + (1 - hRatio) * 0.32;
+
+                const rr = Math.min(255, Math.round((86 + topSnow * 132) * shade));
+                const rg = Math.min(255, Math.round((156 + topSnow * 86) * shade));
+                const rb = Math.min(255, Math.round((236 + topSnow * 19) * shade));
+                addPt(x, y, z, rr, rg, rb, Math.cos(a), 0.08, Math.sin(a), 0.08 + topSnow * 0.08, 0);
+            }
+
+            // 2. Ствол
+            for (let i = 0; i < 480; i++) {
+                const a = rand() * Math.PI * 2;
+                const rad = randRange(0.12, 0.25);
+                const y = randRange(-2.05, -1.55);
+                addPt(Math.cos(a) * rad, y, Math.sin(a) * rad, 72, 42, 22, Math.cos(a), 0, Math.sin(a), 0, 0);
+            }
+
+            // 3. Ярусная зелёная хвоя (+10% от 25000 = 27500, оригинальные 1x1 пиксели)
+            const treeBottomY = -1.92;
+            const treeTopY = 2.46;
+            const treeHeight = treeTopY - treeBottomY;
+            const tiers = 9;
+
+            function getTreeRadius(t, theta) {
+                const baseCone = Math.pow(1 - t, 0.94) * 1.48;
+                const tierPos = t * tiers;
+                const tierFrac = tierPos - Math.floor(tierPos);
+                const tierFlare = Math.pow(1 - tierFrac, 1.15) * (0.27 * (1 - t * 0.68));
+                const branchCount = Math.max(5, Math.round(12 - t * 6));
+                const branchPhase = Math.floor(tierPos) * 1.27;
+                const branchWave = Math.sin(theta * branchCount + branchPhase) * 0.13 * (1 - t * 0.58);
+                return Math.max(0.03, baseCone + tierFlare + branchWave);
+            }
+
+            for (let i = 0; i < 27500; i++) {
+                const t = 1 - Math.pow(rand(), 0.66);
+                const y = treeBottomY + t * treeHeight;
+                const theta = rand() * Math.PI * 2;
+                const maxR = getTreeRadius(t, theta);
+                const shell = Math.pow(rand(), 0.20);
+                const r = maxR * shell;
+                const droop = (r / Math.max(0.1, maxR)) * 0.14 * (1 - t * 0.55);
+
+                const px = Math.cos(theta) * r;
+                const pz = Math.sin(theta) * r;
+                const py = y - droop + randRange(-0.03, 0.03);
+
+                const rCol = Math.round((randRange(0.03, 0.10) + shell * 0.08) * 255);
+                const gCol = Math.round((randRange(0.45, 0.74) + shell * 0.24) * 255);
+                const bCol = Math.round((randRange(0.10, 0.22) + shell * 0.08) * 255);
+
+                addPt(
+                    px, py, pz,
+                    rCol, gCol, bCol,
+                    Math.cos(theta) * 0.92 + randRange(-0.12, 0.12),
+                    0.34 + randRange(-0.10, 0.10),
+                    Math.sin(theta) * 0.92 + randRange(-0.12, 0.12),
+                    0.0, 0
+                );
+            }
+
+            // 4. Красная спиральная гирлянда (+10% плотности)
+            const garlandTurns = 5.4;
+            const garlandCount = 3740;
+            for (let i = 0; i < garlandCount; i++) {
+                const u = i / garlandCount;
+                const t = 0.05 + u * 0.86;
+                const theta = u * Math.PI * 2 * garlandTurns + 0.5;
+                const sag = Math.sin(theta * 5.0) * 0.055 * (1 - t * 0.5);
+                const y = treeBottomY + t * treeHeight + sag;
+                const surfR = getTreeRadius(t, theta) + 0.06;
+
+                const ta = rand() * Math.PI * 2;
+                const tr = randRange(0, 0.055);
+                const gx = Math.cos(theta) * (surfR + Math.cos(ta) * tr);
+                const gz = Math.sin(theta) * (surfR + Math.cos(ta) * tr);
+                const gy = y + Math.sin(ta) * tr;
+
+                addPt(
+                    gx, gy, gz,
+                    Math.round(randRange(225, 255)),
+                    Math.round(randRange(20, 48)),
+                    Math.round(randRange(22, 46)),
+                    Math.cos(theta), 0.22, Math.sin(theta),
+                    0.42, 1
+                );
+            }
+
+            // 5. Ёлочные шарики (очень слабое свечение 5–8%)
+            const palette = [
+                { rgb: [72, 232, 255], css: 'rgba(62, 232, 255,' },
+                { rgb: [255, 82, 118], css: 'rgba(255, 77, 109,' },
+                { rgb: [82, 255, 186], css: 'rgba(77, 255, 184,' },
+                { rgb: [255, 228, 78], css: 'rgba(255, 228, 77,' },
+                { rgb: [248, 252, 255], css: 'rgba(245, 252, 255,' },
+                { rgb: [255, 110, 214], css: 'rgba(255, 107, 214,' }
+            ];
+
+            const ornamentCount = 32;
+            const GOLDEN_ANG = 2.39996323;
+            for (let i = 0; i < ornamentCount; i++) {
+                const t = 0.08 + (i / (ornamentCount - 1)) * 0.81;
+                const theta = i * GOLDEN_ANG + 0.35;
+                const y = treeBottomY + t * treeHeight;
+                const ballR = randRange(0.118, 0.152) * (1 - t * 0.20);
+                const rSurf = getTreeRadius(t, theta) + ballR * 0.48;
+                const ox = Math.cos(theta) * rSurf;
+                const oz = Math.sin(theta) * rSurf;
+                const col = palette[i % palette.length];
+
+                ornaments.push({
+                    x: ox, y, z: oz, r: ballR, css: col.css,
+                    phase: rand() * Math.PI * 2,
+                    speed: randRange(1.4, 2.4),
+                    delay: Math.max(0, Math.min(1, (y + 2.35) / 5.60))
+                });
+
+                for (let p = 0; p < 192; p++) {
+                    const phi = rand() * Math.PI * 2;
+                    const cosT = 2 * rand() - 1;
+                    const sinT = Math.sqrt(Math.max(0, 1 - cosT * cosT));
+                    const sx = sinT * Math.cos(phi);
+                    const sy = cosT;
+                    const sz = sinT * Math.sin(phi);
+                    const rad = ballR * randRange(0.95, 1.01);
+                    addPt(
+                        ox + sx * rad, y + sy * rad, oz + sz * rad,
+                        col.rgb[0], col.rgb[1], col.rgb[2],
+                        sx, sy, sz, 0.45, 1
+                    );
+                }
+            }
+
+            // 6. Пятиконечная жёлтая звезда на верхушке
+            const outerR = 0.49, innerR = 0.20, starDepth = 0.13;
+            const starVerts = [];
+            for (let i = 0; i < 10; i++) {
+                const a = (i * Math.PI) / 5 + Math.PI / 2;
+                const rad = i % 2 === 0 ? outerR : innerR;
+                starVerts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad });
+            }
+
+            for (let i = 0; i < 1815; i++) {
+                const idx = Math.floor(rand() * 10);
+                const v1 = starVerts[idx];
+                const v2 = starVerts[(idx + 1) % 10];
+                const side = rand() < 0.5 ? 1 : -1;
+                let a = rand(), b = rand();
+                if (a + b > 1) { a = 1 - a; b = 1 - b; }
+                const c = 1 - a - b;
+                const sx = a * v1.x + b * v2.x;
+                const sy = STAR_Y + a * v1.y + b * v2.y;
+                const sz = c * side * starDepth;
+                addPt(sx, sy, sz, 255, Math.min(255, Math.round(230 + c * 25)), Math.min(255, Math.round(100 + c * 150)), sx, sy - STAR_Y, side, 1.0, 1);
+            }
+
+            // 7. 9 подарков с оригинальной 1x1 пиксельной шероховатостью (плотность +10% от v10!)
+            const giftConfigs = [
+                { angle: 1.48, w: 0.90, h: 0.62, d: 0.74, rot: -0.22, gap: 0.14, box: [228, 28, 38], rib: [255, 214, 42], surprise: 'photo', title: 'Открытка 2026', glow: 'rgba(255, 224, 95,' },
+                { angle: 0.78, w: 0.56, h: 0.96, d: 0.54, rot: 0.22, gap: 0.16, box: [28, 86, 224], rib: [242, 246, 255], surprise: 'oldpc', title: 'Старый компьютер', glow: 'rgba(74, 240, 140,' },
+                { angle: 2.18, w: 0.38, h: 0.36, d: 0.38, rot: 0.50, gap: 0.20, box: [220, 32, 54], rib: [250, 250, 255], surprise: 'heart', title: 'Пиксельное сердце', glow: 'rgba(255, 75, 130,' },
+                { angle: 2.84, w: 0.68, h: 0.66, d: 0.62, rot: 0.12, gap: 0.16, box: [226, 98, 22], rib: [32, 188, 78], surprise: 'console', title: 'Ретро-геймпад', glow: 'rgba(110, 255, 165,'
